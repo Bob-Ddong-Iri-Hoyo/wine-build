@@ -1,0 +1,89 @@
+--- a/tools/makedep.c
++++ b/tools/makedep.c
+@@ -98,7 +98,8 @@
+ #define FLAG_SFD_FONTS      0x00400000  /* sfd file generated bitmap fonts */
+ #define FLAG_C_IMPLIB       0x01000000  /* file is part of an import library */
+ #define FLAG_C_UNIX         0x02000000  /* file is part of a Unix library */
+-#define FLAG_ARM64EC_X64    0x04000000  /* use x86_64 object on ARM64EC */
++#define FLAG_C_CXX          0x04000000  /* file uses C++ */
++#define FLAG_ARM64EC_X64    0x08000000  /* use x86_64 object on ARM64EC */
+ 
+ static const struct
+ {
+@@ -1126,6 +1127,16 @@
+ 
+ 
+ /*******************************************************************
++ *         parse_cxx_file
++ */
++static void parse_cxx_file( struct file *source, FILE *file )
++{
++    source->flags |= FLAG_C_CXX;
++    parse_c_file( source, file );
++}
++
++
++/*******************************************************************
+  *         parse_rc_file
+  */
+ static void parse_rc_file( struct file *source, FILE *file )
+@@ -1244,6 +1255,9 @@
+     { ".x",   parse_c_file },
+     { ".y",   parse_c_file },
+     { ".idl", parse_idl_file },
++    { ".cpp", parse_cxx_file },
++    { ".hpp", parse_cxx_file },
++    { ".ipp", parse_cxx_file },
+     { ".rc",  parse_rc_file },
+     { ".in",  parse_in_file },
+     { ".sfd", parse_sfd_file }
+@@ -1635,7 +1649,7 @@
+ 
+     if (strendswith( file->name, ".m" )) file->flags |= FLAG_C_UNIX;
+     if (file->flags & FLAG_C_UNIX) source->use_msvcrt = 0;
+-    else if (file->flags & FLAG_C_IMPLIB) source->use_msvcrt = 1;
++    else if (file->flags & (FLAG_C_IMPLIB | FLAG_C_CXX)) source->use_msvcrt = 1;
+ 
+     if (source->sourcename)
+     {
+@@ -3343,10 +3357,15 @@
+         if (source->file->flags & FLAG_C_UNIX) return;
+         if (!is_multiarch( arch )) return;
+         if (!is_using_msvcrt( make ) && !make->staticlib && !(source->file->flags & FLAG_C_IMPLIB)) return;
++        if ((source->file->flags & FLAG_C_CXX) && !get_expanded_arch_var( make, "CXX", arch )) return;
+     }
+     else if (source->file->flags & FLAG_C_UNIX)
+     {
+         if (!unix_lib_supported) return;
++    }
++    else if (source->file->flags & FLAG_C_CXX)
++    {
++        return;
+     }
+     else if (archs.count > 1 && is_using_msvcrt( make ))
+     {
+@@ -3375,6 +3394,11 @@
+         var_cflags = "$(x86_64_CFLAGS)";
+         strarray_add( &cflags, "-D__arm64ec_x64__" );
+         strarray_addall( &cflags, get_expanded_make_var_array( top_makefile, "x86_64_EXTRACFLAGS" ));
++    }
++    else if (source->file->flags & FLAG_C_CXX)
++    {
++        var_cc     = arch_make_variable( "CXX", arch );
++        var_cflags = arch_make_variable( "CXXFLAGS", arch );
+     }
+     else
+     {
+@@ -3463,6 +3487,12 @@
+         cmd->cmd = get_expanded_make_variable( make, "x86_64_CC" );
+         if (cflags) strarray_add( &cmd->args, cflags );
+     }
++    else if (source->file->flags & FLAG_C_CXX)
++    {
++        char *cflags = get_expanded_arch_var( make, "CXXFLAGS", arch );
++        cmd->cmd = get_expanded_arch_var( make, "CXX", arch );
++        if (cflags) strarray_add( &cmd->args, cflags );
++    }
+     else
+     {
+         char *cflags = get_expanded_arch_var( make, "CFLAGS", arch );

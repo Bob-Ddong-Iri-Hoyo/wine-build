@@ -1,0 +1,8 @@
+/.cache/
+/artifacts/
+/build/
+/logs/
+/sources/
+/toolchains/
+/third_party/
+.DS_Store

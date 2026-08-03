@@ -1,0 +1,72 @@
+--- a/dlls/kernelbase/process.c
++++ b/dlls/kernelbase/process.c
+@@ -979,6 +979,11 @@ static const WCHAR *get_process_append_args( const WCHAR *name, const WCHAR *def
+     len = GetEnvironmentVariableW( name, buffer, count );
+     if (len && len < count) return buffer;
+     return default_args;
++}
++
++static BOOL has_angle_args( const WCHAR *args )
++{
++    return contains_string_i( args, L"--use-angle" ) || contains_string_i( args, L"--use-gl" );
+ }
+ 
+ static WCHAR *append_args_to_cmdline( const WCHAR *cmdline, const WCHAR *args )
+@@ -1007,7 +1012,31 @@ static WCHAR *append_args_to_cmdline( const WCHAR *cmdline, const WCHAR *args )
+     memcpy( ret + pos, args, (args_len + 1) * sizeof(WCHAR) );
+     return ret;
+ }
++
++static WCHAR *append_steamwebhelper_args( const WCHAR *filename, const WCHAR *cmdline )
++{
++    static const WCHAR helper[] = L"steamwebhelper.exe";
++    static const WCHAR default_args[] = L" --no-sandbox --in-process-gpu --disable-gpu";
++    WCHAR env_args[4096];
++    const WCHAR *args = default_args;
++    DWORD env_len;
+ 
++    if (append_args_disabled( L"WINE_STEAMWEBHELPER_ARGS" )) return NULL;
++    if (!contains_string_i( filename, helper ) && !contains_string_i( cmdline, helper ))
++        return NULL;
++    if (contains_string_i( cmdline, L"--type=crashpad-handler" ))
++        return NULL;
++
++    env_len = GetEnvironmentVariableW( L"WINE_STEAMWEBHELPER_ARGS", env_args, ARRAY_SIZE( env_args ) );
++    if (env_len && env_len < ARRAY_SIZE( env_args ))
++        args = has_angle_args( env_args ) ? default_args : env_args;
++
++    if (contains_string_i( cmdline, L"--host-resolver-rules=" ))
++        return NULL;
++
++    return append_args_to_cmdline( cmdline, args );
++}
++
+ static WCHAR *append_configured_process_args( const WCHAR *filename, const WCHAR *cmdline )
+ {
+     static const WCHAR default_gpu_args[] = L"--in-process-gpu";
+@@ -1023,14 +1052,6 @@ static WCHAR *append_configured_process_args( const WCHAR *filename, const WCHAR
+     {
+         kind = L"genshin";
+         args = get_process_append_args( L"WINE_HOYO_GENSHIN_ARGS", NULL,
+-                                        env_args, ARRAY_SIZE( env_args ) );
+-    }
+-    else if ((contains_string_i( filename, L"\\steamwebhelper.exe" ) ||
+-         contains_string_i( filename, L"/steamwebhelper.exe" ) ||
+-         contains_string_i( cmdline, L"steamwebhelper.exe" )))
+-    {
+-        kind = L"steamwebhelper";
+-        args = get_process_append_args( L"WINE_STEAMWEBHELPER_ARGS", NULL,
+                                         env_args, ARRAY_SIZE( env_args ) );
+     }
+     else if (contains_string_i( cmdline, L"--in-process-gpu" ))
+@@ -1187,7 +1208,9 @@ BOOL WINAPI DECLSPEC_HOTPATCH CreateProcessInternalW( HANDLE token, const WCHAR
+     }
+     RtlInitUnicodeString( &imageW, imagepath );
+     RtlInitUnicodeString( &curdirW, cur_dir );
+-    if ((extra_cmdline = append_configured_process_args( imagepath, cmdline ))) cmdline = extra_cmdline;
++    if ((extra_cmdline = append_steamwebhelper_args( imagepath, cmdline )) ||
++        (extra_cmdline = append_configured_process_args( imagepath, cmdline )))
++        cmdline = extra_cmdline;
+     RtlInitUnicodeString( &cmdlineW, cmdline );
+     RtlInitUnicodeString( &titleW, startup->lpTitle ? startup->lpTitle : imagepath );
+     RtlInitUnicodeString( &desktopW, startup->lpDesktop );

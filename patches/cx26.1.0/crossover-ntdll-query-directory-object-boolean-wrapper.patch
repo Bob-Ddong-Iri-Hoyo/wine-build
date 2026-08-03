@@ -1,0 +1,68 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: local <local>
+Date: Wed, 3 Jun 2026 06:55:00 +0900
+Subject: [PATCH] ntdll: Zero-extend NtQueryDirectoryObject boolean args on
+ x86_64 clang
+
+CrossOver keeps the ntdll syscall table in unix/loader.c. On x86_64 clang,
+small BOOLEAN syscall arguments are not guaranteed to be zero-extended by the
+caller before they reach the Unix-side implementation.
+
+NtQueryDirectoryObject has BOOLEAN arguments 4 and 5:
+
+  single_entry
+  restart
+
+If restart is observed with stale high bits, FALSE can behave like TRUE and
+directory enumeration can rewind. Steam hits this while enumerating object
+directories such as \?? for machine/environment identity collection, which can
+leave the connection/login initialization loop stuck.
+
+Add the same narrow kind of wrapper used by newer Wine syscall paths, but keep
+it local to CrossOver's loader.c syscall table layout.
+---
+ dlls/ntdll/unix/loader.c | 21 +++++++++++++++++++++
+ 1 file changed, 21 insertions(+)
+
+diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
+index 00000000000..00000000000 100644
+--- a/dlls/ntdll/unix/loader.c
++++ b/dlls/ntdll/unix/loader.c
+@@ -93,6 +93,7 @@
+ #include "msync.h"
+ #include "wine/list.h"
+ #include "ntsyscalls.h"
++#include "wine/asm.h"
+ #include "wine/debug.h"
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(module);
+@@ -115,6 +116,27 @@ void *p__wine_ctrl_routine = NULL;
+ 
+ extern typeof(NtReadFile) __wine_rpc_NtReadFile;
+ 
++/* Clang on x86-64 doesn't guarantee zero-extension for small boolean
++ * syscall arguments. NtQueryDirectoryObject uses BOOLEAN args 4 and 5;
++ * without this wrapper the restart flag can be seen as true and rewind
++ * directory enumeration state in 64-bit processes.
++ */
++#if defined(__x86_64__) && defined(__clang__)
++#define WRAP_FUNC(name,code) \
++    extern NTSTATUS wrap_##name(void); \
++    __ASM_GLOBAL_FUNC( wrap_##name, code "jmp " __ASM_NAME(#name) )
++#define ARG4 "movzbl %cl,%ecx\n\t"
++#define ARG5 "movzbl %r8b,%r8d\n\t"
++
++WRAP_FUNC( NtQueryDirectoryObject, ARG4 ARG5 )
++
++#define NtQueryDirectoryObject wrap_NtQueryDirectoryObject
++
++#undef ARG4
++#undef ARG5
++#undef WRAP_FUNC
++#endif
++
+ static void stub_syscall( const char *name )
+ {
+     CONTEXT context = { .ContextFlags = CONTEXT_FULL };
+-- 
+2.50.0

@@ -1,0 +1,688 @@
+{
+  "schemaVersion": 1,
+  "id": "bdhi.wine.launcher-options",
+  "name": "BDHI WineHQ 11.11 Launcher Options",
+  "wineFamilies": [
+    "winehq-11.11"
+  ],
+  "launcherContract": {
+    "envEncoding": "process environment",
+    "unsetMeansDefault": true,
+    "unknownOptions": "ignore",
+    "notes": [
+      "Options marked restartWineserver should not be changed while the same WINEPREFIX wineserver is alive.",
+      "Options with owner=wine-patch are read by patched Wine code.",
+      "Options with owner=wrapper are read by packaged shell wrappers.",
+      "Options with owner=profile-script are intended for BDHI or helper scripts."
+    ]
+  },
+  "capabilities": {
+    "bdihProcessTelemetry": {
+      "protocol": 1,
+      "transport": "fifo",
+      "activationEnvironment": "WINE_BDIH_PROCESS_TELEMETRY",
+      "pipeEnvironment": "WINE_BDIH_PROCESS_PIPE"
+    },
+    "hoyoPlayProxy": {
+      "protocol": 1,
+      "relativePath": "share/bdhi/helpers/hoyoplay-proxy.exe",
+      "requiresProcessTelemetry": true
+    }
+  },
+  "groups": [
+    {
+      "id": "mac-runtime",
+      "title": "macOS Runtime",
+      "options": [
+        {
+          "name": "LeftCommandIsCtrl",
+          "type": "enum",
+          "values": ["n", "y"],
+          "default": "n",
+          "owner": "wine-mac-driver",
+          "scope": ["prefix"],
+          "restartWineserver": false,
+          "ui": "toggle",
+          "label": "Left Command as Ctrl",
+          "description": "Map the left Command key to Control through HKCU\\Software\\Wine\\Mac Driver."
+        },
+        {
+          "name": "RetinaMode",
+          "type": "enum",
+          "values": ["n", "y"],
+          "default": "n",
+          "owner": "wine-mac-driver",
+          "scope": ["prefix"],
+          "restartWineserver": false,
+          "ui": "toggle",
+          "label": "Retina Mode",
+          "description": "Enable Retina mode through HKCU\\Software\\Wine\\Mac Driver."
+        },
+        {
+          "name": "MTL_HUD_ENABLED",
+          "type": "enum",
+          "values": ["0", "1"],
+          "default": "0",
+          "owner": "macos",
+          "scope": ["process"],
+          "restartWineserver": false,
+          "ui": "toggle",
+          "label": "Metal HUD",
+          "description": "Enable Apple's Metal performance HUD for the launched process."
+        }
+      ]
+    },
+    {
+      "id": "core-runtime",
+      "title": "Core Runtime",
+      "options": [
+        {
+          "name": "WINEMSYNC",
+          "type": "enum",
+          "values": [
+            "0",
+            "1"
+          ],
+          "default": "1",
+          "owner": "wine-patch",
+          "scope": [
+            "prefix",
+            "process"
+          ],
+          "restartWineserver": true,
+          "ui": "toggle",
+          "label": "MSync",
+          "description": "Enable CrossOver-style Mach synchronization. Keep one value per live WINEPREFIX."
+        },
+        {
+          "name": "WINEMSYNC_QLIMIT",
+          "type": "integer",
+          "default": null,
+          "owner": "wine-patch",
+          "scope": [
+            "prefix"
+          ],
+          "restartWineserver": true,
+          "ui": "advanced-number",
+          "description": "Mach port queue limit override for msync. Leave unset unless diagnosing msync bootstrap issues."
+        },
+        {
+          "name": "WINEDEBUG",
+          "type": "string",
+          "default": "-all",
+          "owner": "wine",
+          "scope": [
+            "process"
+          ],
+          "restartWineserver": false,
+          "ui": "text",
+          "description": "Wine debug channel mask. Use -all for normal launcher runs."
+        },
+        {
+          "name": "WINEDLLOVERRIDES",
+          "type": "string",
+          "default": null,
+          "owner": "wine",
+          "scope": [
+            "process"
+          ],
+          "restartWineserver": false,
+          "ui": "text",
+          "presets": [
+            {
+              "id": "disable-steam-overlay",
+              "label": "Disable Steam Overlay",
+              "value": "gameoverlayrenderer64,gameoverlayrenderer=d"
+            }
+          ],
+          "description": "Wine DLL override list. Overlay disable is useful when Steam webhelper or overlay costs CPU."
+        }
+      ]
+    },
+    {
+      "id": "packaged-wrapper",
+      "title": "Packaged Wrapper",
+      "options": [
+        {
+          "name": "WINE_ENABLE_BUNDLED_VULKAN",
+          "type": "enum",
+          "values": [
+            "0",
+            "1"
+          ],
+          "default": "0",
+          "owner": "wrapper",
+          "scope": [
+            "process"
+          ],
+          "restartWineserver": false,
+          "ui": "toggle",
+          "label": "Bundled Vulkan ICD",
+          "description": "Set VK_ICD_FILENAMES/VK_DRIVER_FILES to the bundled MoltenVK ICD when present."
+        },
+        {
+          "name": "WINE_GST_REGISTRY_DIR",
+          "type": "path",
+          "default": null,
+          "owner": "wrapper",
+          "scope": [
+            "prefix"
+          ],
+          "restartWineserver": false,
+          "ui": "advanced-path",
+          "description": "GStreamer registry directory. Wrapper defaults to $WINEPREFIX/gstreamer-1.0."
+        }
+      ]
+    },
+    {
+      "id": "steam",
+      "title": "Steam",
+      "options": [
+        {
+          "name": "WINE_STEAMWEBHELPER_ARGS",
+          "type": "string",
+          "default": null,
+          "unsetBehavior": "--no-sandbox --in-process-gpu --disable-gpu",
+          "owner": "wine-patch",
+          "scope": [
+            "process"
+          ],
+          "restartWineserver": false,
+          "ui": "text",
+          "presets": [
+            {
+              "id": "stable-full3",
+              "label": "Stable Full3",
+              "value": "--no-sandbox --in-process-gpu --disable-gpu"
+            },
+            {
+              "id": "in-process-only",
+              "label": "In Process GPU Only",
+              "value": "--in-process-gpu"
+            }
+          ],
+          "description": "Override args appended to steamwebhelper.exe. If unset, patched Wine uses Stable.app-style full3."
+        },
+        {
+          "name": "WINE_STEAMWEBHELPER_ARGS_DISABLE",
+          "type": "enum",
+          "values": [
+            "0",
+            "1"
+          ],
+          "default": "0",
+          "owner": "wine-patch",
+          "scope": [
+            "process"
+          ],
+          "restartWineserver": false,
+          "ui": "toggle",
+          "label": "Disable Steam Helper Args",
+          "description": "Disable patched steamwebhelper argv injection."
+        }
+      ]
+    },
+    {
+      "id": "dxmt",
+      "title": "DXMT Runtime",
+      "options": [
+        {
+          "name": "DXMT_CONFIG",
+          "type": "string",
+          "default": null,
+          "owner": "dxmt",
+          "scope": [
+            "process"
+          ],
+          "restartWineserver": false,
+          "ui": "advanced-text",
+          "description": "Inline DXMT configuration string."
+        },
+        {
+          "name": "DXMT_CONFIG_FILE",
+          "type": "path",
+          "default": null,
+          "owner": "dxmt",
+          "scope": [
+            "process"
+          ],
+          "restartWineserver": false,
+          "ui": "advanced-path",
+          "description": "Path to a DXMT configuration file."
+        },
+        {
+          "name": "DXMT_ENABLE_NVEXT",
+          "type": "enum",
+          "values": [
+            "0",
+            "1"
+          ],
+          "default": null,
+          "owner": "dxmt",
+          "scope": [
+            "process"
+          ],
+          "restartWineserver": false,
+          "ui": "toggle",
+          "description": "Enable DXMT NVIDIA extension exposure when supported by the runtime."
+        },
+        {
+          "name": "DXMT_LOG_LEVEL",
+          "type": "enum",
+          "values": [
+            "trace",
+            "debug",
+            "info",
+            "warn",
+            "error",
+            "none"
+          ],
+          "default": null,
+          "owner": "dxmt",
+          "scope": [
+            "process"
+          ],
+          "restartWineserver": false,
+          "ui": "select",
+          "description": "DXMT log verbosity."
+        },
+        {
+          "name": "DXMT_LOG_PATH",
+          "type": "path",
+          "default": null,
+          "owner": "dxmt",
+          "scope": [
+            "process"
+          ],
+          "restartWineserver": false,
+          "ui": "path",
+          "description": "DXMT log output directory or file path, depending on runtime version."
+        }
+      ]
+    },
+    {
+      "id": "hoyoplay-args",
+      "title": "HoYoPlay Process Args",
+      "options": [
+        {
+          "name": "WINE_HOYOPLAY_ARGS",
+          "type": "string",
+          "default": "--in-process-gpu",
+          "owner": "wine-patch",
+          "scope": [
+            "process"
+          ],
+          "restartWineserver": false,
+          "ui": "text",
+          "description": "Args appended to top-level HoYoPlay child processes that are not game executables."
+        },
+        {
+          "name": "WINE_HOYO_GENSHIN_ARGS",
+          "type": "string",
+          "default": null,
+          "unsetBehavior": "No Genshin/YuanShen args are appended.",
+          "owner": "wine-patch",
+          "scope": [
+            "process"
+          ],
+          "restartWineserver": false,
+          "ui": "text",
+          "presets": [
+            {
+              "id": "cloud-third-party-pc",
+              "label": "Cloud Third Party PC",
+              "value": "-platform_type CLOUD_THIRD_PARTY_PC -is_cloud 1"
+            }
+          ],
+          "description": "Args appended to GenshinImpact.exe/YuanShen.exe only when explicitly set. If unset, patched Wine does not append Genshin launch args."
+        },
+        {
+          "name": "WINE_HOYO_GENSHIN_ARGS_DISABLE",
+          "type": "enum",
+          "values": [
+            "0",
+            "1"
+          ],
+          "default": "0",
+          "owner": "wine-patch",
+          "scope": [
+            "process"
+          ],
+          "restartWineserver": false,
+          "ui": "toggle",
+          "description": "Disable explicit Genshin/YuanShen argv injection even when WINE_HOYO_GENSHIN_ARGS is set."
+        },
+        {
+          "name": "WINE_HOYOPLAY_ARGS_DISABLE",
+          "type": "enum",
+          "values": [
+            "0",
+            "1"
+          ],
+          "default": "0",
+          "owner": "wine-patch",
+          "scope": [
+            "process"
+          ],
+          "restartWineserver": false,
+          "ui": "toggle",
+          "description": "Disable automatic HoYoPlay argv injection."
+        }
+      ]
+    },
+    {
+      "id": "hoyo-routing",
+      "title": "HoYo Child Routing",
+      "options": [
+        {
+          "name": "WINE_HOYO_CHILD_STUB",
+          "type": "enum",
+          "values": [
+            "0",
+            "1"
+          ],
+          "default": "0",
+          "owner": "wine-patch",
+          "scope": [
+            "process"
+          ],
+          "restartWineserver": false,
+          "ui": "toggle",
+          "description": "Enable HoYo game child routing. ZZZ can be routed by profile even when this is unset."
+        },
+        {
+          "name": "WINE_HOYO_CHILD_STUB_DISABLE",
+          "type": "enum",
+          "values": [
+            "0",
+            "1"
+          ],
+          "default": "0",
+          "owner": "wine-patch",
+          "scope": [
+            "process"
+          ],
+          "restartWineserver": false,
+          "ui": "toggle",
+          "description": "Disable all HoYo child routing."
+        },
+        {
+          "name": "WINE_HOYO_STUB_LOG_ONLY",
+          "type": "enum",
+          "values": [
+            "0",
+            "1"
+          ],
+          "default": "0",
+          "owner": "wine-patch",
+          "scope": [
+            "process"
+          ],
+          "restartWineserver": false,
+          "ui": "toggle",
+          "description": "Write route/log/FIFO event and cancel original game CreateProcess without starting a stub."
+        },
+        {
+          "name": "WINE_HOYO_STUB_ROUTE_ONLY",
+          "type": "enum",
+          "values": [
+            "0",
+            "1"
+          ],
+          "default": "0",
+          "owner": "wine-patch",
+          "scope": [
+            "process"
+          ],
+          "restartWineserver": false,
+          "ui": "advanced-toggle",
+          "description": "Route event then terminate the current process. Experimental."
+        },
+        {
+          "name": "WINE_HOYO_STUB_DROP_ARGS",
+          "type": "enum",
+          "values": [
+            "0",
+            "1"
+          ],
+          "default": "0",
+          "owner": "wine-patch",
+          "scope": [
+            "process"
+          ],
+          "restartWineserver": false,
+          "ui": "toggle",
+          "description": "Drop original game args when launching the configured stub."
+        },
+        {
+          "name": "WINE_HOYO_STUB_REPORT_DISABLE",
+          "type": "enum",
+          "values": [
+            "0",
+            "1"
+          ],
+          "default": "0",
+          "owner": "wine-patch",
+          "scope": [
+            "process"
+          ],
+          "restartWineserver": false,
+          "ui": "advanced-toggle",
+          "description": "Disable stub report relay file creation."
+        },
+        {
+          "name": "WINE_HOYO_EVENT_PIPE",
+          "type": "path",
+          "default": null,
+          "owner": "wine-patch",
+          "scope": [
+            "process"
+          ],
+          "restartWineserver": false,
+          "ui": "path",
+          "description": "Host FIFO/path receiving one JSON route event per line."
+        },
+        {
+          "name": "WINE_HOYO_EVENT_SESSION",
+          "type": "string",
+          "default": null,
+          "owner": "wine-patch",
+          "scope": [
+            "process"
+          ],
+          "restartWineserver": false,
+          "ui": "generated",
+          "description": "Launcher-generated token used to associate route events with one launch request."
+        },
+        {
+          "name": "WINE_HOYO_STUB_ZZZ",
+          "type": "windows-path",
+          "default": null,
+          "owner": "wine-patch",
+          "scope": [
+            "process"
+          ],
+          "restartWineserver": false,
+          "ui": "advanced-path",
+          "description": "Windows path to stub executable used for ZZZ child routing."
+        },
+        {
+          "name": "WINE_HOYO_STUB_STARRAIL",
+          "type": "windows-path",
+          "default": null,
+          "owner": "wine-patch",
+          "scope": [
+            "process"
+          ],
+          "restartWineserver": false,
+          "ui": "advanced-path",
+          "description": "Windows path to stub executable used for Star Rail child routing."
+        },
+        {
+          "name": "WINE_HOYO_STUB_GENSHIN",
+          "type": "windows-path",
+          "default": null,
+          "owner": "wine-patch",
+          "scope": [
+            "process"
+          ],
+          "restartWineserver": false,
+          "ui": "advanced-path",
+          "description": "Windows path to stub executable used for Genshin/YuanShen child routing."
+        },
+        {
+          "name": "WINE_HOYO_SET_STEAM_ENV",
+          "type": "enum",
+          "values": [
+            "0",
+            "1"
+          ],
+          "default": "0",
+          "owner": "wine-patch",
+          "scope": [
+            "process"
+          ],
+          "restartWineserver": false,
+          "ui": "advanced-toggle",
+          "description": "Keep or synthesize SteamAppId/SteamGameId/SteamEnv for HoYo game child processes. Usually leave off."
+        },
+        {
+          "name": "WINE_HOYO_STEAM_APPID",
+          "type": "string",
+          "default": null,
+          "owner": "wine-patch",
+          "scope": [
+            "process"
+          ],
+          "restartWineserver": false,
+          "ui": "advanced-text",
+          "description": "Generic Steam app id used only when WINE_HOYO_SET_STEAM_ENV=1."
+        }
+      ]
+    },
+    {
+      "id": "hoyo-network",
+      "title": "HoYo Network Gates",
+      "options": [
+        {
+          "name": "WINE_ENABLE_TIMEOUT_FIX",
+          "type": "enum",
+          "values": [
+            "0",
+            "1"
+          ],
+          "default": "0",
+          "owner": "wine-patch",
+          "scope": [
+            "process"
+          ],
+          "restartWineserver": false,
+          "ui": "toggle",
+          "description": "Enable HoYo socket timeout fix."
+        },
+        {
+          "name": "WINE_ENABLE_DISCONNECT",
+          "type": "enum",
+          "values": [
+            "0",
+            "1"
+          ],
+          "default": "0",
+          "owner": "wine-patch",
+          "scope": [
+            "process"
+          ],
+          "restartWineserver": false,
+          "ui": "toggle",
+          "description": "Enable startup disconnect gate."
+        },
+        {
+          "name": "WINE_HOYO_DISCONNECT_SECONDS",
+          "type": "integer",
+          "default": 15,
+          "owner": "wine-patch",
+          "scope": [
+            "process"
+          ],
+          "restartWineserver": false,
+          "ui": "number",
+          "description": "Duration for startup disconnect gate when WINE_ENABLE_DISCONNECT=1."
+        }
+      ]
+    },
+    {
+      "id": "dual-prefix",
+      "title": "Dual Prefix Profiles",
+      "options": [
+        {
+          "name": "LAUNCHER_PREFIX",
+          "type": "path",
+          "default": null,
+          "owner": "profile-script",
+          "scope": [
+            "launcher"
+          ],
+          "restartWineserver": true,
+          "ui": "path",
+          "description": "Prefix for launcher UI such as HoYoPlay."
+        },
+        {
+          "name": "GAME_PREFIX",
+          "type": "path",
+          "default": null,
+          "owner": "profile-script",
+          "scope": [
+            "game"
+          ],
+          "restartWineserver": true,
+          "ui": "path",
+          "description": "Prefix for the actual game process."
+        },
+        {
+          "name": "LAUNCHER_WINEMSYNC",
+          "type": "enum",
+          "values": [
+            "0",
+            "1"
+          ],
+          "default": "0",
+          "owner": "profile-script",
+          "scope": [
+            "launcher"
+          ],
+          "restartWineserver": true,
+          "ui": "toggle",
+          "description": "MSync value used for launcher prefix."
+        },
+        {
+          "name": "GAME_WINEMSYNC",
+          "type": "enum",
+          "values": [
+            "0",
+            "1"
+          ],
+          "default": "1",
+          "owner": "profile-script",
+          "scope": [
+            "game"
+          ],
+          "restartWineserver": true,
+          "ui": "toggle",
+          "description": "MSync value used for game prefix."
+        },
+        {
+          "name": "GAME_PREFIX_LAUNCH_DELAY_SECONDS",
+          "type": "number",
+          "default": 3,
+          "owner": "profile-script",
+          "scope": [
+            "launcher"
+          ],
+          "restartWineserver": false,
+          "ui": "number",
+          "description": "Delay before starting the game prefix after receiving a route event."
+        }
+      ]
+    }
+  ]
+}

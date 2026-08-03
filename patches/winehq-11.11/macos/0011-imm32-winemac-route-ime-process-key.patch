@@ -1,0 +1,347 @@
+diff --git a/dlls/imm32/ime.c b/dlls/imm32/ime.c
+index 3cf7c1e..850535b 100644
+--- a/dlls/imm32/ime.c
++++ b/dlls/imm32/ime.c
+@@ -23,35 +23,6 @@
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(imm);
+ 
+-static BOOL is_ime_hkl( HKL hkl )
+-{
+-    /* See https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/windows-language-pack-default-values#input-method-editors */
+-    switch (HIWORD(hkl))
+-    {
+-    case MAKELANGID(LANG_AMHARIC, SUBLANG_AMHARIC_ETHIOPIA): return TRUE;
+-    case MAKELANGID(LANG_BENGALI, SUBLANG_BENGALI_INDIA): return TRUE;
+-    case MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED): return TRUE;
+-    case MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL): return TRUE;
+-    case MAKELANGID(LANG_GUJARATI, SUBLANG_GUJARATI_INDIA): return TRUE;
+-    case MAKELANGID(LANG_HINDI, SUBLANG_HINDI_INDIA): return TRUE;
+-    case MAKELANGID(LANG_JAPANESE, SUBLANG_JAPANESE_JAPAN): return TRUE;
+-    case MAKELANGID(LANG_KANNADA, SUBLANG_KANNADA_INDIA): return TRUE;
+-    case MAKELANGID(LANG_KOREAN, SUBLANG_KOREAN): return TRUE;
+-    case MAKELANGID(LANG_MALAYALAM, SUBLANG_MALAYALAM_INDIA): return TRUE;
+-    case MAKELANGID(LANG_MARATHI, SUBLANG_MARATHI_INDIA): return TRUE;
+-    case MAKELANGID(LANG_NEPALI, SUBLANG_NEPALI_NEPAL): return TRUE;
+-    case MAKELANGID(LANG_ODIA, SUBLANG_ODIA_INDIA): return TRUE;
+-    case MAKELANGID(LANG_PUNJABI, SUBLANG_PUNJABI_INDIA): return TRUE;
+-    case MAKELANGID(LANG_TAMIL, SUBLANG_TAMIL_INDIA): return TRUE;
+-    case MAKELANGID(LANG_TAMIL, SUBLANG_TAMIL_SRI_LANKA): return TRUE;
+-    case MAKELANGID(LANG_TELUGU, SUBLANG_TELUGU_INDIA): return TRUE;
+-    case MAKELANGID(LANG_TIGRINYA, SUBLANG_TIGRINYA_ETHIOPIA): return TRUE;
+-    case MAKELANGID(LANG_VIETNAMESE, SUBLANG_VIETNAMESE_VIETNAM): return TRUE;
+-    case MAKELANGID(LANG_YI, SUBLANG_YI_PRC): return TRUE;
+-    default: return (HIWORD(hkl) & 0xe000) == 0xe000;
+-    }
+-}
+-
+ struct ime_private
+ {
+     BOOL in_composition;
+@@ -540,23 +511,15 @@ BOOL WINAPI ImeSetActiveContext( HIMC himc, BOOL flag )
+ 
+ BOOL WINAPI ImeProcessKey( HIMC himc, UINT vkey, LPARAM lparam, BYTE *state )
+ {
++    struct ime_driver_call_params params = {.himc = himc, .state = state};
+     INPUTCONTEXT *ctx;
+     LRESULT ret;
+ 
+     TRACE( "himc %p, vkey %#x, lparam %#Ix, state %p\n", himc, vkey, lparam, state );
+ 
+-    if (!is_ime_hkl( GetKeyboardLayout( 0 ) )) return FALSE;
+-
+     if (!(ctx = ImmLockIMC( himc ))) return FALSE;
+-    ret = TRUE; /* TODO: should be ctx->fOpen */
+-    switch (LOWORD(vkey))
+-    {
+-        case VK_SHIFT:
+-        case VK_CONTROL:
+-        case VK_CAPITAL:
+-        case VK_MENU:
+-            ret = FALSE;
+-    }
++    ret = NtUserMessageCall( ctx->hWnd, WINE_IME_PROCESS_KEY, vkey, lparam, &params,
++                             NtUserImeDriverCall, FALSE );
+     ImmUnlockIMC( himc );
+ 
+     return ret;
+@@ -574,8 +537,6 @@ UINT WINAPI ImeToAsciiEx( UINT vkey, UINT vsc, BYTE *state, TRANSMSGLIST *msgs,
+     TRACE( "vkey %#x, vsc %#x, state %p, msgs %p, flags %#x, himc %p\n",
+            vkey, vsc, state, msgs, flags, himc );
+ 
+-    if (!is_ime_hkl( GetKeyboardLayout( 0 ) )) return 0;
+-
+     if (!(ctx = ImmLockIMC( himc ))) return 0;
+     if (!(compstr = ImmLockIMCC( ctx->hCompStr ))) goto done;
+     size = max( compstr->dwSize, sizeof(COMPOSITIONSTRING) );
+diff --git a/dlls/win32u/driver.c b/dlls/win32u/driver.c
+index c7a78cd..ec970ee 100644
+--- a/dlls/win32u/driver.c
++++ b/dlls/win32u/driver.c
+@@ -670,6 +670,11 @@ static void nulldrv_ReleaseKbdTables( const KBDTABLES *tables )
+ {
+ }
+ 
++static UINT nulldrv_ImeProcessKey( HIMC himc, UINT wparam, UINT lparam, const BYTE *state )
++{
++    return 0;
++}
++
+ static UINT nulldrv_ImeToAsciiEx( UINT vkey, UINT vsc, const BYTE *state, HIMC himc )
+ {
+     return STATUS_NOT_IMPLEMENTED;
+@@ -1097,6 +1102,11 @@ static void loaderdrv_ReleaseKbdTables( const KBDTABLES *tables )
+     return load_driver()->pReleaseKbdTables( tables );
+ }
+ 
++static UINT loaderdrv_ImeProcessKey( HIMC himc, UINT wparam, UINT lparam, const BYTE *state )
++{
++    return load_driver()->pImeProcessKey( himc, wparam, lparam, state );
++}
++
+ static UINT loaderdrv_ImeToAsciiEx( UINT vkey, UINT vsc,const BYTE *state, HIMC himc )
+ {
+     return load_driver()->pImeToAsciiEx( vkey, vsc, state, himc );
+@@ -1254,6 +1264,7 @@ static const struct user_driver_funcs lazy_load_driver =
+     loaderdrv_VkKeyScanEx,
+     loaderdrv_KbdLayerDescriptor,
+     loaderdrv_ReleaseKbdTables,
++    loaderdrv_ImeProcessKey,
+     loaderdrv_ImeToAsciiEx,
+     loaderdrv_NotifyIMEStatus,
+     loaderdrv_SetIMECompositionRect,
+@@ -1358,6 +1369,7 @@ void __wine_set_user_driver( const struct user_driver_funcs *funcs, UINT version
+     SET_USER_FUNC(VkKeyScanEx);
+     SET_USER_FUNC(KbdLayerDescriptor);
+     SET_USER_FUNC(ReleaseKbdTables);
++    SET_USER_FUNC(ImeProcessKey);
+     SET_USER_FUNC(ImeToAsciiEx);
+     SET_USER_FUNC(NotifyIMEStatus);
+     SET_USER_FUNC(SetIMECompositionRect);
+diff --git a/dlls/win32u/imm.c b/dlls/win32u/imm.c
+index 03c454d..1f6ae9b 100644
+--- a/dlls/win32u/imm.c
++++ b/dlls/win32u/imm.c
+@@ -662,29 +662,29 @@ LRESULT ime_driver_call( HWND hwnd, enum wine_ime_call call, WPARAM wparam, LPAR
+ 
+     switch (call)
+     {
+-    case WINE_IME_TO_ASCII_EX:
+-        if (params->state)
+-        {
+-            struct imm_thread_data *data = get_imm_thread_data();
+-
+-            data->ime_process_scan = LOWORD(lparam);
+-            data->ime_process_vkey = LOWORD(wparam);
+-            res = user_driver->pImeToAsciiEx( wparam, lparam, params->state, params->himc );
+-            data->ime_process_vkey = data->ime_process_scan = 0;
++    case WINE_IME_PROCESS_KEY:
++    {
++        struct imm_thread_data *data = get_imm_thread_data();
+ 
+-            if (data->update)
+-            {
+-                data->update->key_consumed = !res;
+-                pthread_mutex_lock( &imm_mutex );
+-                list_add_tail( &ime_updates, &data->update->entry );
+-                pthread_mutex_unlock( &imm_mutex );
+-                data->update = NULL;
+-                res = STATUS_SUCCESS;
+-            }
++        data->ime_process_scan = HIWORD(lparam);
++        data->ime_process_vkey = LOWORD(wparam);
++        res = user_driver->pImeProcessKey( params->himc, wparam, lparam, params->state );
++        data->ime_process_vkey = data->ime_process_scan = 0;
+ 
+-            TRACE( "processing vkey %#x, scan %#x -> %lu\n", LOWORD(wparam), LOWORD(lparam), res );
+-            if (res) return res;
++        if (data->update)
++        {
++            data->update->key_consumed = res;
++            pthread_mutex_lock( &imm_mutex );
++            list_add_tail( &ime_updates, &data->update->entry );
++            pthread_mutex_unlock( &imm_mutex );
++            data->update = NULL;
++            res = TRUE;
+         }
++
++        TRACE( "processing vkey %#x, scan %#x -> %lu\n", LOWORD(wparam), HIWORD(lparam), res );
++        return res;
++    }
++    case WINE_IME_TO_ASCII_EX:
+         return ime_to_tascii_ex( wparam, lparam, params->state, params->compstr, params->key_consumed, params->himc );
+     case WINE_IME_POST_UPDATE:
+         post_ime_update( hwnd, wparam, (WCHAR *)lparam, (WCHAR *)params );
+diff --git a/dlls/winemac.drv/gdi.c b/dlls/winemac.drv/gdi.c
+index a0f3142..1bf7034 100644
+--- a/dlls/winemac.drv/gdi.c
++++ b/dlls/winemac.drv/gdi.c
+@@ -277,7 +277,7 @@ static const struct user_driver_funcs macdrv_funcs =
+     .pUpdateClipboard = macdrv_UpdateClipboard,
+     .pUpdateLayeredWindow = macdrv_UpdateLayeredWindow,
+     .pVkKeyScanEx = macdrv_VkKeyScanEx,
+-    .pImeToAsciiEx = macdrv_ImeToAsciiEx,
++    .pImeProcessKey = macdrv_ImeProcessKey,
+     .pNotifyIMEStatus = macdrv_NotifyIMEStatus,
+     .pSetIMECompositionRect = macdrv_SetIMECompositionRect,
+     .pWindowMessage = macdrv_WindowMessage,
+diff --git a/dlls/winemac.drv/keyboard.c b/dlls/winemac.drv/keyboard.c
+index 38bb2a7..d3ac813 100644
+--- a/dlls/winemac.drv/keyboard.c
++++ b/dlls/winemac.drv/keyboard.c
+@@ -1045,6 +1045,10 @@ void macdrv_keyboard_changed(const macdrv_event *event)
+     macdrv_compute_keyboard_layout(thread_data);
+ 
+     NtUserActivateKeyboardLayout(thread_data->active_keyboard_layout, 0);
++    if (is_ime_hkl(thread_data->active_keyboard_layout))
++    {
++        macdrv_reset_ime_context();
++    }
+ 
+     send_message(get_active_window(), WM_CANCELMODE, 0, 0);
+ }
+@@ -1105,6 +1105,72 @@ void macdrv_hotkey_press(const macdrv_event *event)
+ }
+ 
+ 
++/***********************************************************************
++ *              ImeProcessKey (MACDRV.@)
++ */
++UINT macdrv_ImeProcessKey(HIMC himc, UINT wparam, UINT lparam, const BYTE *state)
++{
++    struct macdrv_thread_data *thread_data = macdrv_thread_data();
++    WORD scan = HIWORD(lparam) & 0x1ff, vkey = LOWORD(wparam);
++    BOOL repeat = !!(lparam >> 30), pressed = !(lparam >> 31);
++    unsigned int flags;
++    int keyc;
++    bool ret;
++
++    TRACE("himc %p, scan %#x, vkey %#x, repeat %u, pressed %u\n",
++          himc, scan, vkey, repeat, pressed);
++
++    if (!state) return 0;
++
++    if (!macdrv_using_input_method()) return 0;
++
++    if (!pressed)
++    {
++        /* Only key down events should be sent to the Cocoa input context. */
++        return 0;
++    }
++
++    switch (vkey)
++    {
++        case VK_SHIFT:
++        case VK_CONTROL:
++        case VK_CAPITAL:
++        case VK_MENU:
++            return 0;
++    }
++
++    flags = thread_data->last_modifiers;
++    if (state[VK_SHIFT] & 0x80)
++        flags |= NX_SHIFTMASK;
++    else
++        flags &= ~(NX_SHIFTMASK | NX_DEVICELSHIFTKEYMASK | NX_DEVICERSHIFTKEYMASK);
++    if (state[VK_CAPITAL] & 0x01)
++        flags |= NX_ALPHASHIFTMASK;
++    else
++        flags &= ~NX_ALPHASHIFTMASK;
++    if (state[VK_CONTROL] & 0x80)
++        flags |= NX_CONTROLMASK;
++    else
++        flags &= ~(NX_CONTROLMASK | NX_DEVICELCTLKEYMASK | NX_DEVICERCTLKEYMASK);
++    if (state[VK_MENU] & 0x80)
++        flags |= NX_COMMANDMASK;
++    else
++        flags &= ~(NX_COMMANDMASK | NX_DEVICELCMDKEYMASK | NX_DEVICERCMDKEYMASK);
++
++    /* Find the Mac keycode corresponding to the vkey. */
++    for (keyc = 0; keyc < ARRAY_SIZE(thread_data->keyc2vkey); keyc++)
++        if (thread_data->keyc2vkey[keyc] == vkey) break;
++
++    if (keyc >= ARRAY_SIZE(thread_data->keyc2vkey)) return 0;
++
++    TRACE("flags 0x%08x keyc 0x%04x\n", flags, keyc);
++    ret = macdrv_send_keydown_to_input_source(keyc, flags, repeat, himc);
++    NtUserMsgWaitForMultipleObjectsEx(0, NULL, 0, QS_POSTMESSAGE | QS_SENDMESSAGE, 0);
++    TRACE("returning %u\n", ret);
++    return ret;
++}
++
++
+ /***********************************************************************
+  *              ImeToAsciiEx (MACDRV.@)
+  */
+diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
+--- a/dlls/winemac.drv/cocoa_window.m
++++ b/dlls/winemac.drv/cocoa_window.m
+@@ -4338,3 +4338,22 @@ void macdrv_clear_ime_text(void)
+             [[window contentView] clearMarkedText];
+     });
+ }
++
++void macdrv_reset_ime_context(void)
++{
++    OnMainThread(^{
++        WineWindow* window = (WineWindow*)[NSApp keyWindow];
++        if (![window isKindOfClass:[WineWindow class]])
++        {
++            window = (WineWindow*)[NSApp mainWindow];
++            if (![window isKindOfClass:[WineWindow class]])
++                window = [[WineApplicationController sharedController] frontWineWindow];
++        }
++        if (window)
++        {
++            WineContentView *view = (WineContentView *)[window contentView];
++            [view clearMarkedText];
++            [[view inputContext] invalidateCharacterCoordinates];
++        }
++    });
++}
+diff --git a/dlls/winemac.drv/macdrv_cocoa.h b/dlls/winemac.drv/macdrv_cocoa.h
+--- a/dlls/winemac.drv/macdrv_cocoa.h
++++ b/dlls/winemac.drv/macdrv_cocoa.h
+@@ -580,5 +580,6 @@ extern void macdrv_set_status_item_tooltip(macdrv_status_item s, CFStringRef cft
+ extern pthread_mutex_t ime_composition_rect_mutex;
+ extern CGRect ime_composition_rect;
+ extern void macdrv_clear_ime_text(void);
++extern void macdrv_reset_ime_context(void);
+ 
+ #endif  /* __WINE_MACDRV_COCOA_H */
+diff --git a/dlls/winemac.drv/macdrv.h b/dlls/winemac.drv/macdrv.h
+index 8ce23bc..6971242 100644
+--- a/dlls/winemac.drv/macdrv.h
++++ b/dlls/winemac.drv/macdrv.h
+@@ -165,6 +165,7 @@ extern void macdrv_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hin
+ extern BOOL macdrv_RegisterHotKey(HWND hwnd, UINT mod_flags, UINT vkey);
+ extern void macdrv_UnregisterHotKey(HWND hwnd, UINT modifiers, UINT vkey);
+ extern SHORT macdrv_VkKeyScanEx(WCHAR wChar, HKL hkl);
++extern UINT macdrv_ImeProcessKey(HIMC himc, UINT wparam, UINT lparam, const BYTE *state);
+ extern UINT macdrv_ImeToAsciiEx(UINT vkey, UINT vsc, const BYTE *state, HIMC himc);
+ extern UINT macdrv_MapVirtualKeyEx(UINT wCode, UINT wMapType, HKL hkl);
+ extern INT macdrv_ToUnicodeEx(UINT virtKey, UINT scanCode, const BYTE *lpKeyState,
+diff --git a/include/ntuser.h b/include/ntuser.h
+index 2bbf77a..5886986 100644
+--- a/include/ntuser.h
++++ b/include/ntuser.h
+@@ -663,6 +663,7 @@ enum wine_internal_message
+ /* builtin IME driver calls */
+ enum wine_ime_call
+ {
++    WINE_IME_PROCESS_KEY,
+     WINE_IME_TO_ASCII_EX,
+     WINE_IME_POST_UPDATE,  /* for the user drivers */
+ };
+diff --git a/include/wine/gdi_driver.h b/include/wine/gdi_driver.h
+index 97c646d..c5b200f 100644
+--- a/include/wine/gdi_driver.h
++++ b/include/wine/gdi_driver.h
+@@ -372,6 +372,7 @@ struct user_driver_funcs
+     const KBDTABLES *(*pKbdLayerDescriptor)(HKL);
+     void    (*pReleaseKbdTables)(const KBDTABLES *);
+     /* IME functions */
++    UINT    (*pImeProcessKey)(HIMC,UINT,UINT,const BYTE*);
+     UINT    (*pImeToAsciiEx)(UINT,UINT,const BYTE*,HIMC);
+     void    (*pNotifyIMEStatus)(HWND,UINT);
+     BOOL    (*pSetIMECompositionRect)(HWND,RECT);

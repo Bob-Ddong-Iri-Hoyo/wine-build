@@ -1,0 +1,103 @@
+--- a/dlls/winevulkan/vulkan.c
++++ b/dlls/winevulkan/vulkan.c
+@@ -40,6 +40,75 @@ const struct vulkan_funcs *vk_funcs;
+ static UINT64 call_vulkan_debug_report_callback;
+ static UINT64 call_vulkan_debug_utils_callback;
+ 
++static BOOL host_instance_extension_supported(const char *name)
++{
++    VkExtensionProperties *extensions;
++    uint32_t count = 0, i;
++    VkResult res;
++
++    if (!p_vkEnumerateInstanceExtensionProperties) return FALSE;
++
++    res = p_vkEnumerateInstanceExtensionProperties(NULL, &count, NULL);
++    if (res != VK_SUCCESS || !count) return FALSE;
++    if (!(extensions = malloc(count * sizeof(*extensions)))) return FALSE;
++
++    res = p_vkEnumerateInstanceExtensionProperties(NULL, &count, extensions);
++    if (res != VK_SUCCESS && res != VK_INCOMPLETE)
++    {
++        free(extensions);
++        return FALSE;
++    }
++
++    for (i = 0; i < count; i++)
++    {
++        if (!strcmp(extensions[i].extensionName, name))
++        {
++            free(extensions);
++            return TRUE;
++        }
++    }
++
++    free(extensions);
++    return FALSE;
++}
++
++static BOOL create_info_has_extension(const VkInstanceCreateInfo *create_info, const char *name)
++{
++    uint32_t i;
++
++    for (i = 0; i < create_info->enabledExtensionCount; i++)
++        if (!strcmp(create_info->ppEnabledExtensionNames[i], name))
++            return TRUE;
++
++    return FALSE;
++}
++
++static VkResult enable_portability_enumeration(VkInstanceCreateInfo *create_info,
++        const char ***added_extensions)
++{
++    const char **extensions;
++    uint32_t count = create_info->enabledExtensionCount;
++
++    if (!host_instance_extension_supported(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME))
++        return VK_SUCCESS;
++
++    create_info->flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
++    if (create_info_has_extension(create_info, VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME))
++        return VK_SUCCESS;
++
++    if (!(extensions = malloc((count + 1) * sizeof(*extensions))))
++        return VK_ERROR_OUT_OF_HOST_MEMORY;
++
++    if (count) memcpy(extensions, create_info->ppEnabledExtensionNames, count * sizeof(*extensions));
++    extensions[count] = VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME;
++    create_info->enabledExtensionCount = count + 1;
++    create_info->ppEnabledExtensionNames = (const char * const *)extensions;
++    *added_extensions = extensions;
++
++    TRACE("Enabling VK_KHR_portability_enumeration for portability driver enumeration.\n");
++    return VK_SUCCESS;
++}
++
+ static UINT append_string(const char *name, char *strings, UINT *strings_len)
+ {
+     UINT len = name ? strlen(name) + 1 : 0;
+@@ -369,6 +438,8 @@ VkResult wine_vkCreateInstance(const VkInstanceCreateInfo *client_create_info, c
+     struct list utils_messengers = LIST_INIT(utils_messengers), report_callbacks = LIST_INIT(report_callbacks);
+     VkBaseInStructure *header = (VkBaseInStructure *)create_info;
+     VkDebugReportCallbackCreateInfoEXT *debug_report_callback;
++    const char **added_extensions = NULL;
++    VkResult res;
+ 
+     while ((header = find_next_struct(header->pNext, VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT)))
+     {
+@@ -399,9 +470,14 @@ VkResult wine_vkCreateInstance(const VkInstanceCreateInfo *client_create_info, c
+         list_add_tail(&report_callbacks, &report_callback->entry);
+     }
+ 
+-    return vk_funcs->p_vkCreateInstance(create_info, NULL /* allocator */, client_instance_ptr);
++    if ((res = enable_portability_enumeration(create_info, &added_extensions))) goto failed;
++
++    res = vk_funcs->p_vkCreateInstance(create_info, NULL /* allocator */, client_instance_ptr);
++    free(added_extensions);
++    return res;
+ 
+ failed:
++    free(added_extensions);
+     free_debug_utils_messengers(&utils_messengers);
+     free_debug_report_callbacks(&report_callbacks);
+     return VK_ERROR_OUT_OF_HOST_MEMORY;

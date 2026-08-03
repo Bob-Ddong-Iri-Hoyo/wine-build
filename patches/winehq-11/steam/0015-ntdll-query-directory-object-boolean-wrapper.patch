@@ -1,0 +1,40 @@
+diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
+--- a/dlls/ntdll/unix/loader.c
++++ b/dlls/ntdll/unix/loader.c
+@@ -91,6 +91,7 @@
+ #include "unix_private.h"
+ #include "wine/list.h"
+ #include "ntsyscalls.h"
++#include "wine/asm.h"
+ #include "wine/debug.h"
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(module);
+@@ -110,6 +111,27 @@ void *pKiUserEmulationDispatcher = NULL;
+ void *pRtlUserThreadStart = NULL;
+ void *p__wine_ctrl_routine = NULL;
+ SYSTEM_DLL_INIT_BLOCK *pLdrSystemDllInitBlock = NULL;
+ 
++/* Clang on x86-64 does not guarantee zero-extension for small boolean
++ * syscall arguments. NtQueryDirectoryObject uses BOOLEAN args 4 and 5;
++ * without this wrapper the restart flag can be observed with stale high bits
++ * and rewind directory enumeration state in 64-bit processes.
++ */
++#if defined(__x86_64__) && defined(__clang__)
++#define WRAP_FUNC(name,code) \
++    extern NTSTATUS wrap_##name(void); \
++    __ASM_GLOBAL_FUNC( wrap_##name, code "jmp " __ASM_NAME(#name) )
++#define ARG4 "movzbl %cl,%ecx\n\t"
++#define ARG5 "movzbl %r8b,%r8d\n\t"
++
++WRAP_FUNC( NtQueryDirectoryObject, ARG4 ARG5 )
++
++#define NtQueryDirectoryObject wrap_NtQueryDirectoryObject
++
++#undef ARG4
++#undef ARG5
++#undef WRAP_FUNC
++#endif
++
+ static void stub_syscall( const char *name )
+ {
+     CONTEXT context = { .ContextFlags = CONTEXT_FULL };

@@ -1,0 +1,83 @@
+--- a/dlls/winemac.drv/keyboard.c
++++ b/dlls/winemac.drv/keyboard.c
+@@ -37,6 +37,35 @@
+ WINE_DEFAULT_DEBUG_CHANNEL(keyboard);
+ WINE_DECLARE_DEBUG_CHANNEL(key);
+ 
++static BOOL is_ime_hkl( HKL hkl )
++{
++    /* See https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/windows-language-pack-default-values#input-method-editors */
++    switch (HIWORD(hkl))
++    {
++    case MAKELANGID(LANG_AMHARIC, SUBLANG_AMHARIC_ETHIOPIA): return TRUE;
++    case MAKELANGID(LANG_BENGALI, SUBLANG_BENGALI_INDIA): return TRUE;
++    case MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED): return TRUE;
++    case MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL): return TRUE;
++    case MAKELANGID(LANG_GUJARATI, SUBLANG_GUJARATI_INDIA): return TRUE;
++    case MAKELANGID(LANG_HINDI, SUBLANG_HINDI_INDIA): return TRUE;
++    case MAKELANGID(LANG_JAPANESE, SUBLANG_JAPANESE_JAPAN): return TRUE;
++    case MAKELANGID(LANG_KANNADA, SUBLANG_KANNADA_INDIA): return TRUE;
++    case MAKELANGID(LANG_KOREAN, SUBLANG_KOREAN): return TRUE;
++    case MAKELANGID(LANG_MALAYALAM, SUBLANG_MALAYALAM_INDIA): return TRUE;
++    case MAKELANGID(LANG_MARATHI, SUBLANG_MARATHI_INDIA): return TRUE;
++    case MAKELANGID(LANG_NEPALI, SUBLANG_NEPALI_NEPAL): return TRUE;
++    case MAKELANGID(LANG_ODIA, SUBLANG_ODIA_INDIA): return TRUE;
++    case MAKELANGID(LANG_PUNJABI, SUBLANG_PUNJABI_INDIA): return TRUE;
++    case MAKELANGID(LANG_TAMIL, SUBLANG_TAMIL_INDIA): return TRUE;
++    case MAKELANGID(LANG_TAMIL, SUBLANG_TAMIL_SRI_LANKA): return TRUE;
++    case MAKELANGID(LANG_TELUGU, SUBLANG_TELUGU_INDIA): return TRUE;
++    case MAKELANGID(LANG_TIGRINYA, SUBLANG_TIGRINYA_ETHIOPIA): return TRUE;
++    case MAKELANGID(LANG_VIETNAMESE, SUBLANG_VIETNAMESE_VIETNAM): return TRUE;
++    case MAKELANGID(LANG_YI, SUBLANG_YI_PRC): return TRUE;
++    default: return (HIWORD(hkl) & 0xe000) == 0xe000;
++    }
++}
+ 
++
+ /* Indexed by Mac virtual keycode values defined above. */
+ static const struct {
+@@ -1022,6 +1022,10 @@ void macdrv_keyboard_changed(const macdrv_event *event)
+     macdrv_compute_keyboard_layout(thread_data);
+ 
+     NtUserActivateKeyboardLayout(thread_data->active_keyboard_layout, 0);
++    if (is_ime_hkl(thread_data->active_keyboard_layout))
++    {
++        macdrv_reset_ime_context();
++    }
+ 
+     send_message(get_active_window(), WM_CANCELMODE, 0, 0);
+ }
+--- a/dlls/winemac.drv/cocoa_window.m
++++ b/dlls/winemac.drv/cocoa_window.m
+@@ -4114,3 +4114,22 @@ void macdrv_clear_ime_text(void)
+             [[window contentView] clearMarkedText];
+     });
+ }
++
++void macdrv_reset_ime_context(void)
++{
++    OnMainThread(^{
++        WineWindow* window = (WineWindow*)[NSApp keyWindow];
++        if (![window isKindOfClass:[WineWindow class]])
++        {
++            window = (WineWindow*)[NSApp mainWindow];
++            if (![window isKindOfClass:[WineWindow class]])
++                window = [[WineApplicationController sharedController] frontWineWindow];
++        }
++        if (window)
++        {
++            WineContentView *view = (WineContentView *)[window contentView];
++            [view clearMarkedText];
++            [[view inputContext] invalidateCharacterCoordinates];
++        }
++    });
++}
+--- a/dlls/winemac.drv/macdrv_cocoa.h
++++ b/dlls/winemac.drv/macdrv_cocoa.h
+@@ -544,5 +544,6 @@ extern void macdrv_set_status_item_tooltip(macdrv_status_item s, CFStringRef cft
+ extern pthread_mutex_t ime_composition_rect_mutex;
+ extern CGRect ime_composition_rect;
+ extern void macdrv_clear_ime_text(void);
++extern void macdrv_reset_ime_context(void);
+ 
+ #endif  /* __WINE_MACDRV_COCOA_H */

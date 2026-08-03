@@ -1,0 +1,46 @@
+diff --git a/dlls/winemac.drv/window.c b/dlls/winemac.drv/window.c
+index 00000000000..00000000000 100644
+--- a/dlls/winemac.drv/window.c
++++ b/dlls/winemac.drv/window.c
+@@ -43,6 +43,8 @@ static CFMutableDictionaryRef win_datas;
+ 
+ static unsigned int activate_on_focus_time;
+ 
++static void update_d3dmetal_client_surfaces(struct macdrv_win_data *data);
++
+ 
+ /* per-monitor DPI aware NtUserSetWindowPos call */
+ static BOOL set_window_pos(HWND hwnd, HWND after, INT x, INT y, INT cx, INT cy, UINT flags)
+@@ -775,6 +777,9 @@ static void sync_window_position(struct macdrv_win_data *data, UINT swp_flags, c
+     TRACE("win %p/%p whole_rect %s frame %s\n", data->hwnd, data->cocoa_window,
+           wine_dbgstr_rect(&data->rects.visible), wine_dbgstr_cgrect(frame));
+ 
++    if (!old_rects || memcmp(old_rects, &data->rects, sizeof(*old_rects)))
++        update_d3dmetal_client_surfaces(data);
++
+     if (data->cocoa_window && data->on_screen && (!(swp_flags & SWP_NOZORDER) || (swp_flags & SWP_SHOWWINDOW)))
+         show_window(data);
+ }
+@@ -1120,6 +1125,22 @@ static void macdrv_client_surface_update(struct client_surface *client)
+     release_win_data(data);
+ }
+ 
++static void update_d3dmetal_client_surfaces(struct macdrv_win_data *data)
++{
++    CFIndex count, i;
++
++    if (!data->d3dmetal_client_surfaces) return;
++
++    count = CFArrayGetCount(data->d3dmetal_client_surfaces);
++    for (i = 0; i < count; ++i)
++    {
++        struct macdrv_client_surface *surface;
++
++        surface = (struct macdrv_client_surface *)CFArrayGetValueAtIndex(data->d3dmetal_client_surfaces, i);
++        if (surface) macdrv_client_surface_update(&surface->client);
++    }
++}
++
+ static void macdrv_client_surface_present(struct client_surface *client, HDC hdc)
+ {
+     struct macdrv_client_surface *surface = impl_from_client_surface(client);
