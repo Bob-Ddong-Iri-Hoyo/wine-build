@@ -10,6 +10,7 @@ before downloading or extracting the archive.
 | File | Runtime family | Option groups | Process telemetry | HoYoPlay proxy |
 | --- | --- | --- | --- | --- |
 | `bdhi-launcher-options.crossover-26.1.0.json` | `crossover-26.1.0` | macOS, core, wrapper, Steam, DXMT | v1 FIFO | no |
+| `bdhi-launcher-options.crossover-26.1.0-v2.json` | `crossover-26.1.0` | macOS (including notch), core, wrapper, Steam, DXMT | v1 FIFO | no |
 | `bdhi-launcher-options.winehq-11.json` | `winehq-11` | macOS, core, wrapper, Steam, DXMT, HoYo, dual-prefix | v1 FIFO | packaged v1 helper |
 | `bdhi-launcher-options.winehq-11.11.json` | `winehq-11.11` | macOS, core, wrapper, Steam, DXMT, HoYo, dual-prefix | v1 FIFO | packaged v1 helper |
 | `bdhi-launcher-options.json` | WineHQ fallback | common WineHQ baseline | v1 FIFO | packaged v1 helper |

@@ -1,0 +1,126 @@
+diff --git a/dlls/kernelbase/process.c b/dlls/kernelbase/process.c
+--- a/dlls/kernelbase/process.c
++++ b/dlls/kernelbase/process.c
+@@ -20,6 +20,7 @@
+ 
+ #include <stdarg.h>
+ #include <string.h>
++#include <wctype.h>
+ 
+ #include "ntstatus.h"
+ #define WIN32_NO_STATUS
+@@ -37,6 +38,86 @@ WINE_DEFAULT_DEBUG_CHANNEL(process);
+ static DWORD shutdown_flags = 0;
+ static DWORD shutdown_priority = 0x280;
+ 
++static BOOL contains_string_i( const WCHAR *str, const WCHAR *sub )
++{
++    SIZE_T i, j, len, sub_len;
++
++    if (!str || !sub) return FALSE;
++    len = lstrlenW( str );
++    sub_len = lstrlenW( sub );
++    if (sub_len > len) return FALSE;
++
++    for (i = 0; i <= len - sub_len; i++)
++    {
++        for (j = 0; j < sub_len; j++)
++        {
++            if (towlower( str[i + j] ) != towlower( sub[j] )) break;
++        }
++        if (j == sub_len) return TRUE;
++    }
++    return FALSE;
++}
++
++static const WCHAR *skip_spacesW( const WCHAR *str )
++{
++    if (!str) return NULL;
++    while (*str == L' ' || *str == L'\t') str++;
++    return str;
++}
++
++static BOOL env_var_enabled( const WCHAR *name )
++{
++    WCHAR value[16];
++    DWORD len;
++
++    len = GetEnvironmentVariableW( name, value, ARRAY_SIZE(value) );
++    if (!len || len >= ARRAY_SIZE(value)) return FALSE;
++    return !lstrcmpiW( value, L"1" ) || !lstrcmpiW( value, L"true" ) || !lstrcmpiW( value, L"yes" );
++}
++
++static BOOL has_angle_args( const WCHAR *args )
++{
++    return contains_string_i( args, L"--use-angle" ) || contains_string_i( args, L"--use-gl" );
++}
++
++static WCHAR *append_steamwebhelper_args( const WCHAR *filename, const WCHAR *cmdline )
++{
++    static const WCHAR helper[] = L"steamwebhelper.exe";
++    static const WCHAR default_args[] = L" --no-sandbox --in-process-gpu --disable-gpu";
++    WCHAR env_args[4096];
++    const WCHAR *args = default_args;
++    const WCHAR *check;
++    WCHAR *ret;
++    SIZE_T len, args_len, pos = 0;
++    DWORD env_len;
++    BOOL need_space;
++
++    if (!cmdline || env_var_enabled( L"WINE_STEAMWEBHELPER_ARGS_DISABLE" ))
++        return NULL;
++    if (!contains_string_i( filename, helper ) && !contains_string_i( cmdline, helper ))
++        return NULL;
++    if (contains_string_i( cmdline, L"--type=crashpad-handler" ) ||
++        contains_string_i( cmdline, L"--host-resolver-rules=" ))
++        return NULL;
++
++    env_len = GetEnvironmentVariableW( L"WINE_STEAMWEBHELPER_ARGS", env_args, ARRAY_SIZE( env_args ) );
++    if (env_len && env_len < ARRAY_SIZE( env_args ))
++        args = has_angle_args( env_args ) ? default_args : env_args;
++
++    check = skip_spacesW( args );
++    if (!check || !check[0] || contains_string_i( cmdline, check )) return NULL;
++
++    len = lstrlenW( cmdline );
++    args_len = lstrlenW( args );
++    need_space = len && args[0] != L' ' && args[0] != L'\t';
++    if (!(ret = HeapAlloc( GetProcessHeap(), 0, (len + need_space + args_len + 1) * sizeof(WCHAR) ))) return NULL;
++    memcpy( ret, cmdline, len * sizeof(WCHAR) );
++    pos = len;
++    if (need_space) ret[pos++] = L' ';
++    memcpy( ret + pos, args, (args_len + 1) * sizeof(WCHAR) );
++    return ret;
++}
++
+ /***********************************************************************
+  * Processes
+  ***********************************************************************/
+@@ -143,6 +224,7 @@ static RTL_USER_PROCESS_PARAMETERS *create_process_params( const WCHAR *filename
+     RTL_USER_PROCESS_PARAMETERS *params;
+     UNICODE_STRING imageW, curdirW, cmdlineW, titleW, desktopW, runtimeW, newdirW;
+     WCHAR imagepath[MAX_PATH];
++    WCHAR *steam_cmdline = NULL;
+     WCHAR *envW = env;
+ 
+     if (!GetLongPathNameW( filename, imagepath, MAX_PATH )) lstrcpynW( imagepath, filename, MAX_PATH );
+@@ -171,6 +253,7 @@ static RTL_USER_PROCESS_PARAMETERS *create_process_params( const WCHAR *filename
+     }
+     RtlInitUnicodeString( &imageW, imagepath );
+     RtlInitUnicodeString( &curdirW, cur_dir );
++    if ((steam_cmdline = append_steamwebhelper_args( imagepath, cmdline ))) cmdline = steam_cmdline;
+     RtlInitUnicodeString( &cmdlineW, cmdline );
+     RtlInitUnicodeString( &titleW, startup->lpTitle ? startup->lpTitle : imagepath );
+     RtlInitUnicodeString( &desktopW, startup->lpDesktop );
+@@ -181,9 +264,11 @@ static RTL_USER_PROCESS_PARAMETERS *create_process_params( const WCHAR *filename
+                                       NULL, &runtimeW, PROCESS_PARAMS_FLAG_NORMALIZED ))
+     {
+         RtlFreeUnicodeString( &newdirW );
++        HeapFree( GetProcessHeap(), 0, steam_cmdline );
+         if (envW != env) RtlFreeHeap( GetProcessHeap(), 0, envW );
+         return NULL;
+     }
++    HeapFree( GetProcessHeap(), 0, steam_cmdline );
+     RtlFreeUnicodeString( &newdirW );
+ 
+     if (!(flags & CREATE_NEW_PROCESS_GROUP))

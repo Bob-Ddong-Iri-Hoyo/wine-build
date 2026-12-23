@@ -1,0 +1,346 @@
+--- a/dlls/winemac.drv/cocoa_app.h
++++ b/dlls/winemac.drv/cocoa_app.h
+@@ -132,6 +132,7 @@
+     - (void) window:(WineWindow*)window isBeingDragged:(BOOL)dragged;
+     - (void) windowWillOrderOut:(WineWindow*)window;
+ 
++    - (void) flipWineRect:(NSRect*)rect;
+     - (void) flipRect:(NSRect*)rect;
+     - (NSPoint) flippedMouseLocation:(NSPoint)point;
+ 
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -665,6 +665,14 @@
+         return point;
+     }
+ 
++    /* Window geometry uses the safe desktop. Cursor confinement and
++     * Quartz warps continue to operate in physical screen coordinates. */
++    - (void) flipWineRect:(NSRect*)rect
++    {
++        [self flipRect:rect];
++        rect->origin.y -= macdrv_notch_top();
++    }
++
+     - (void) flipRect:(NSRect*)rect
+     {
+         // We don't use -primaryScreenHeight here so there's no chance of having
+@@ -1543,7 +1551,7 @@
+             {
+                 if (self.clippingCursor)
+                     [clipCursorHandler clipCursorLocation:&point];
+-                point = cgpoint_win_from_mac(point);
++                point = macdrv_screen_point_from_quartz(point);
+ 
+                 event = macdrv_create_event(MOUSE_MOVED_ABSOLUTE, targetWindow);
+                 event->mouse_moved.x = floor(point.x);
+@@ -1688,7 +1696,7 @@
+             {
+                 macdrv_event* event;
+ 
+-                pt = cgpoint_win_from_mac(pt);
++                pt = macdrv_screen_point_from_quartz(pt);
+ 
+                 event = macdrv_create_event(MOUSE_BUTTON, window);
+                 event->mouse_button.button = [theEvent buttonNumber];
+@@ -1771,7 +1779,7 @@
+                 double x, y;
+                 BOOL continuous = FALSE;
+ 
+-                pt = cgpoint_win_from_mac(pt);
++                pt = macdrv_screen_point_from_quartz(pt);
+ 
+                 event = macdrv_create_event(MOUSE_SCROLL, window);
+                 event->mouse_scroll.x = floor(pt.x);
+@@ -2469,6 +2477,7 @@
+ 
+     - (void)applicationDidChangeScreenParameters:(NSNotification *)notification
+     {
++        macdrv_refresh_notch();
+         primaryScreenHeightValid = FALSE;
+         [self sendDisplaysChanged:FALSE];
+         [self adjustWindowLevels];
+@@ -2804,7 +2813,7 @@
+     OnMainThread(^{
+         NSPoint location = [NSEvent mouseLocation];
+         location = [[WineApplicationController sharedController] flippedMouseLocation:location];
+-        *pos = cgpoint_win_from_mac(NSPointToCGPoint(location));
++        *pos = macdrv_screen_point_from_quartz(NSPointToCGPoint(location));
+     });
+ 
+     return TRUE;
+@@ -2821,7 +2830,7 @@
+     __block int ret;
+ 
+     OnMainThread(^{
+-        ret = [[WineApplicationController sharedController] setCursorPosition:cgpoint_mac_from_win(pos)];
++        ret = [[WineApplicationController sharedController] setCursorPosition:macdrv_screen_point_to_quartz(pos)];
+     });
+ 
+     return ret;
+@@ -2844,7 +2853,10 @@
+         CGRect rect = r;
+ 
+         if (!CGRectIsInfinite(rect))
++        {
+             rect = cgrect_mac_from_win(rect);
++            rect.origin.y += macdrv_notch_top();
++        }
+ 
+         if (!CGRectIsInfinite(rect))
+         {
+--- a/dlls/winemac.drv/cocoa_display.m
++++ b/dlls/winemac.drv/cocoa_display.m
+@@ -35,6 +35,39 @@
+ /* Defining this selector for compiling against older SDKs. */
+ @property (readonly) NSEdgeInsets safeAreaInsets API_AVAILABLE(macos(12.0));
+ @end
++
++/* Only the AppKit main thread reads NSScreen. Wine display queries and
++ * input handlers share the same inset in logical points. */
++static unsigned int notch_top;
++
++unsigned int macdrv_notch_top(void)
++{
++    return __atomic_load_n(&notch_top, __ATOMIC_ACQUIRE);
++}
++
++void macdrv_refresh_notch(void)
++{
++    const char *enabled = getenv("WINEMAC_EXCLUDE_NOTCH");
++    unsigned int top = 0;
++
++    if (enabled && !strcmp(enabled, "1"))
++    {
++        if (@available(macOS 12.0, *))
++        {
++            NSArray<NSScreen *> *screens = [NSScreen screens];
++            if (screens.count == 1)
++            {
++                NSScreen *screen = screens[0];
++                CGDirectDisplayID display = [screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue];
++                CGFloat inset = screen.safeAreaInsets.top;
++                if (CGDisplayIsBuiltin(display) && !CGDisplayIsInMirrorSet(display) &&
++                    inset > 0 && ceil(inset) < NSHeight(screen.frame))
++                    top = (unsigned int)ceil(inset);
++            }
++        }
++    }
++    __atomic_store_n(&notch_top, top, __ATOMIC_RELEASE);
++}
+ 
+ static BOOL needs_skyrim_se_launcher_hack(void)
+ {
+@@ -948,6 +981,7 @@
+         goto done;
+ 
+     primary_frame = screens[0].frame;
++    primary_frame.size.height -= macdrv_notch_top();
+ 
+     for (i = 0; i < display_id_count; i++)
+     {
+@@ -981,8 +1015,11 @@
+                     primary_index = monitor_count;
+ 
+                 monitors[monitor_count].id = display_ids[i];
+-                monitors[monitor_count].rc_monitor = cgrect_win_from_mac(convert_display_rect(screen.frame, primary_frame));
+-                monitors[monitor_count].rc_work = cgrect_win_from_mac(convert_display_rect(screen.visibleFrame, primary_frame));
++                NSRect frame = j ? screen.frame : primary_frame;
++                NSRect work = screen.visibleFrame;
++                if (!j && macdrv_notch_top()) work = NSIntersectionRect(work, frame);
++                monitors[monitor_count].rc_monitor = cgrect_win_from_mac(convert_display_rect(frame, primary_frame));
++                monitors[monitor_count].rc_work = cgrect_win_from_mac(convert_display_rect(work, primary_frame));
+ 
+                 vendor_number = CGDisplayVendorNumber(monitors[monitor_count].id);
+                 model_number = CGDisplayModelNumber(monitors[monitor_count].id);
+--- a/dlls/winemac.drv/cocoa_event.m
++++ b/dlls/winemac.drv/cocoa_event.m
+@@ -347,7 +347,7 @@
+     {
+         MacDrvEvent* event;
+ 
+-        pos = cgpoint_win_from_mac(pos);
++        pos = macdrv_screen_point_from_quartz(pos);
+ 
+         [eventsLock lock];
+ 
+--- a/dlls/winemac.drv/cocoa_main.m
++++ b/dlls/winemac.drv/cocoa_main.m
+@@ -82,6 +82,7 @@
+         if ([NSApp respondsToSelector:@selector(setWineController:)])
+         {
+             WineApplicationController* controller = [WineApplicationController sharedController];
++            macdrv_refresh_notch();
+             [NSApp setWineController:controller];
+             [controller computeEventTimeAdjustmentFromTicks:startup_info->tickcount uptime:startup_info->uptime_ns];
+             startup_info->success = TRUE;
+--- a/dlls/winemac.drv/cocoa_status_item.m
++++ b/dlls/winemac.drv/cocoa_status_item.m
+@@ -114,7 +114,7 @@
+         NSUInteger typeMask = NSEventMaskFromType([nsevent type]);
+         CGPoint point = CGEventGetLocation([nsevent CGEvent]);
+ 
+-        point = cgpoint_win_from_mac(point);
++        point = macdrv_screen_point_from_quartz(point);
+ 
+         event = macdrv_create_event(STATUS_ITEM_MOUSE_BUTTON, nil);
+         event->status_item_mouse_button.item = (macdrv_status_item)self;
+@@ -175,7 +175,7 @@
+         macdrv_event* event;
+         CGPoint point = CGEventGetLocation([nsevent CGEvent]);
+ 
+-        point = cgpoint_win_from_mac(point);
++        point = macdrv_screen_point_from_quartz(point);
+ 
+         event = macdrv_create_event(STATUS_ITEM_MOUSE_MOVE, nil);
+         event->status_item_mouse_move.item = (macdrv_status_item)self;
+--- a/dlls/winemac.drv/cocoa_window.m
++++ b/dlls/winemac.drv/cocoa_window.m
+@@ -83,7 +83,9 @@
+ {
+     for (NSScreen* screen in screens)
+     {
+-        if (NSContainsRect(rect, [screen frame]))
++        NSRect frame = screen.frame;
++        frame.size.height -= macdrv_notch_top();
++        if (NSContainsRect(rect, frame))
+             return screen;
+     }
+     return nil;
+@@ -934,7 +936,7 @@
+         ret = NSRectFromCGRect(cgrect_mac_from_win(ime_composition_rect));
+         pthread_mutex_unlock(&ime_composition_rect_mutex);
+ 
+-        [[WineApplicationController sharedController] flipRect:&ret];
++        [[WineApplicationController sharedController] flipWineRect:&ret];
+ 
+         if (actualRange)
+             *actualRange = aRange;
+@@ -1020,7 +1022,7 @@
+         NSTrackingArea* trackingArea;
+         NSNotificationCenter* nc = [NSNotificationCenter defaultCenter];
+ 
+-        [[WineApplicationController sharedController] flipRect:&window_frame];
++        [[WineApplicationController sharedController] flipWineRect:&window_frame];
+ 
+         window = [[[self alloc] initWithContentRect:window_frame
+                                           styleMask:style_mask_for_features(wf)
+@@ -1957,7 +1959,7 @@
+     {
+         /* Origin is (left, top) in a top-down space.  Need to convert it to
+            (left, bottom) in a bottom-up space. */
+-        [[WineApplicationController sharedController] flipRect:&contentRect];
++        [[WineApplicationController sharedController] flipWineRect:&contentRect];
+ 
+         /* The back end is establishing a new window size and position.  It's
+            not interested in any stale events regarding those that may be sitting
+@@ -2200,7 +2202,7 @@
+         else
+             style &= ~NSWindowStyleMaskFullScreen;
+         frame = [[self class] contentRectForFrameRect:frame styleMask:style];
+-        [[WineApplicationController sharedController] flipRect:&frame];
++        [[WineApplicationController sharedController] flipWineRect:&frame];
+ 
+         /* Coalesce events by discarding any previous ones still in the queue. */
+         [queue discardEventsMatchingMask:event_mask_for_type(WINDOW_FRAME_CHANGED)
+@@ -2621,7 +2623,7 @@
+                     macdrv_event* event;
+                     NSRect frame = [self contentRectForFrameRect:self.frame];
+ 
+-                    [[WineApplicationController sharedController] flipRect:&frame];
++                    [[WineApplicationController sharedController] flipWineRect:&frame];
+ 
+                     event = macdrv_create_event(WINDOW_RESTORE_REQUESTED, self);
+                     event->window_restore_requested.keep_frame = true;
+@@ -3268,7 +3270,7 @@
+                 rect.origin.y = NSMaxY(rect) - frameSize.height;
+             rect.size = frameSize;
+             rect = [self contentRectForFrameRect:rect];
+-            [[WineApplicationController sharedController] flipRect:&rect];
++            [[WineApplicationController sharedController] flipWineRect:&rect];
+ 
+             query = macdrv_create_query();
+             query->type = QUERY_RESIZE_SIZE;
+@@ -3299,7 +3301,7 @@
+             macdrv_event* event;
+             NSRect frame = [self contentRectForFrameRect:self.frame];
+ 
+-            [[WineApplicationController sharedController] flipRect:&frame];
++            [[WineApplicationController sharedController] flipWineRect:&frame];
+ 
+             event = macdrv_create_event(WINDOW_RESTORE_REQUESTED, self);
+             event->window_restore_requested.keep_frame = true;
+@@ -3632,7 +3634,7 @@
+         NSRect frame;
+ 
+         frame = [window contentRectForFrameRect:[window wine_fractionalFrame]];
+-        [[WineApplicationController sharedController] flipRect:&frame];
++        [[WineApplicationController sharedController] flipWineRect:&frame];
+         *out_frame = cgrect_win_from_mac(NSRectToCGRect(frame));
+     });
+ }
+--- a/dlls/winemac.drv/display.c
++++ b/dlls/winemac.drv/display.c
+@@ -795,6 +795,10 @@
+ 
+     init_original_display_mode();
+ 
++    /* The one safe host mode below selects win32u virtual modes. Keep
++     * the panel fixed while win32u maps window and input coordinates. */
++    if (macdrv_notch_top()) return DISP_CHANGE_SUCCESSFUL;
++
+     /* TODO: support displays other than the main one */
+     display_modes = copy_display_modes(CGMainDisplayID(), FALSE);
+     if (!display_modes)
+@@ -1142,6 +1146,14 @@
+                     display_get_current_mode(monitor, &current_mode);
+             }
+ 
++            if (macdrv_notch_top() && monitor_count == 1 && monitors[0].id == adapter->id)
++            {
++                current_mode.dmPelsWidth = monitors[0].rc_monitor.size.width;
++                current_mode.dmPelsHeight = monitors[0].rc_monitor.size.height;
++                device_manager->add_modes(&current_mode, 1, &current_mode, param);
++                macdrv_free_monitors(monitors, monitor_count);
++                continue;
++            }
+             if (!(modes = display_get_modes(adapter->id, &mode_count))) break;
+             device_manager->add_modes( &current_mode, mode_count, modes, param );
+             free(modes);
+--- a/dlls/winemac.drv/gdi.c
++++ b/dlls/winemac.drv/gdi.c
+@@ -72,6 +72,7 @@
+ 
+     for (i = 0; i < count; i++)
+         desktop_rect = CGRectUnion(desktop_rect, CGDisplayBounds(displayIDs[i]));
++    desktop_rect.size.height -= macdrv_notch_top();
+     desktop_rect = cgrect_win_from_mac(desktop_rect);
+ }
+ 
+--- a/dlls/winemac.drv/macdrv_cocoa.h
++++ b/dlls/winemac.drv/macdrv_cocoa.h
+@@ -214,6 +214,24 @@
+         point.y *= 2;
+     }
+ 
++    return point;
++}
++
++/* Screen coordinates only. Local points, vector deltas and cursor hotspots
++ * must retain the ordinary Retina conversion without an origin change. */
++extern void macdrv_refresh_notch(void);
++extern unsigned int macdrv_notch_top(void);
++
++static inline CGPoint macdrv_screen_point_from_quartz(CGPoint point)
++{
++    point.y -= macdrv_notch_top();
++    return cgpoint_win_from_mac(point);
++}
++
++static inline CGPoint macdrv_screen_point_to_quartz(CGPoint point)
++{
++    point = cgpoint_mac_from_win(point);
++    point.y += macdrv_notch_top();
+     return point;
+ }
+ 

@@ -22,6 +22,9 @@ requires the flavor-specific command below.
 # CrossOver 26.1.0
 ./scripts/crossover-26.1.0/build-all.sh
 
+# CrossOver 26.1.0 v2 (isolated sources, output, and metadata)
+./scripts/crossover-26.1.0-v2/build-all.sh
+
 # WineHQ 11.0-based compatibility runtime
 ./scripts/winehq-11/build-all.sh
 
@@ -53,6 +56,8 @@ To rebuild all maintained runtimes:
 ./scripts/winehq-11/build-all.sh
 ./scripts/crossover-26.1.0/clean.sh
 ./scripts/crossover-26.1.0/build-all.sh
+./scripts/crossover-26.1.0-v2/clean.sh
+./scripts/crossover-26.1.0-v2/build-all.sh
 ```
 
 The clean script removes the selected flavor's source tree and generated
@@ -107,6 +112,7 @@ artifacts/wine-$BUILD_NAME/
 | Runtime | `BUILD_NAME` | Packaged runtime |
 | --- | --- | --- |
 | CrossOver 26.1.0 | `crossover-26.1.0` | `artifacts/wine-crossover-26.1.0/wine-crossover-26.1.0` |
+| CrossOver 26.1.0 v2 | `crossover-26.1.0-v2` | `artifacts/wine-crossover-26.1.0-v2/wine-crossover-26.1.0-v2` |
 | WineHQ 11.0 base | `winehq-11` | `artifacts/wine-winehq-11/wine-winehq-11` |
 | WineHQ 11.11 | `winehq-11.11` | `artifacts/wine-winehq-11.11/wine-winehq-11.11` |
 
@@ -119,13 +125,16 @@ publishing a binary release.
 
 ## Pipeline
 
-CrossOver uses this sequence:
+Both CrossOver releases use the same stages. The version directory is
+`crossover-26.1.0` or `crossover-26.1.0-v2`. Each has its own `build-all.sh`
+and `clean.sh`. The v2 packaging step runs `common/check-runtime.py` to verify
+the bundled macOS libraries.
 
 ```text
 common/fetch-toolchain.sh
-crossover-26.1.0/fetch-source.sh
-crossover-26.1.0/apply-patches.sh
-crossover-26.1.0/configure.sh
+<version>/fetch-source.sh
+<version>/apply-patches.sh
+<version>/configure.sh
 common/build.sh
 common/install.sh
 common/package.sh
@@ -152,7 +161,7 @@ the HoYoPlay proxy by default. CrossOver does not bundle those components by
 default. DXMT is not bundled by any maintained flavor unless explicitly
 enabled. GStreamer is bundled by default.
 
-All three flavors apply
+All maintained flavors apply
 `patches/common/0001-server-bdih-process-telemetry.patch` before their own
 patches. See [`process-telemetry.md`](process-telemetry.md) for the protocol.
 

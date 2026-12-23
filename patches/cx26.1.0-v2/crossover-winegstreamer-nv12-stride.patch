@@ -1,0 +1,21 @@
+--- a/dlls/winegstreamer/wg_transform.c
++++ b/dlls/winegstreamer/wg_transform.c
+@@ -911,7 +911,18 @@
+     if (!strcmp(input_mime, "video/x-raw") && gst_video_info_from_caps(&video_info, transform->input_caps))
+     {
+         GstVideoAlignment align;
++        GstVideoInfo native_info = video_info;
++
+         align_video_info_planes(&transform->input_info, 0, &video_info, &align);
++
++        /* Parser output may already have GStreamer's 4-byte NV12 row padding.
++         * Preserve that layout only if alignment selected tightly packed rows
++         * but the sample length matches the original padded frame exactly. */
++        if (GST_VIDEO_INFO_FORMAT(&video_info) == GST_VIDEO_FORMAT_NV12
++                && video_info.stride[0] > 0 && video_info.stride[0] < native_info.stride[0]
++                && !align.padding_left && !align.padding_right && !align.padding_top && !align.padding_bottom
++                && sample->size == native_info.size && sample->size > video_info.size)
++            video_info = native_info;
+         buffer_add_video_meta(buffer, &video_info);
+     }
+ 

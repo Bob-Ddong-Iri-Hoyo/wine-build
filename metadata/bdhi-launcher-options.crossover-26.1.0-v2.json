@@ -1,0 +1,252 @@
+{
+  "schemaVersion": 1,
+  "id": "bdhi.wine.launcher-options",
+  "name": "BDIH Wine • CrossOver 26.1.0 v2",
+  "wineFamilies": ["crossover-26.1.0"],
+  "launcherContract": {
+    "envEncoding": "process environment",
+    "unsetMeansDefault": true,
+    "unknownOptions": "ignore",
+    "notes": [
+      "This artifact-local manifest only lists options supported by the packaged CrossOver build.",
+      "Options marked restartWineserver should not be changed while the same WINEPREFIX wineserver is alive.",
+      "Options with owner=wine-patch are read by patched Wine code.",
+      "Options with owner=wrapper are read by packaged shell wrappers."
+    ]
+  },
+  "capabilities": {
+    "bdihProcessTelemetry": {
+      "protocol": 1,
+      "transport": "fifo",
+      "activationEnvironment": "WINE_BDIH_PROCESS_TELEMETRY",
+      "pipeEnvironment": "WINE_BDIH_PROCESS_PIPE"
+    }
+  },
+  "groups": [
+    {
+      "id": "mac-runtime",
+      "title": "macOS Runtime",
+      "options": [
+        {
+          "name": "LeftCommandIsCtrl",
+          "type": "enum",
+          "values": ["n", "y"],
+          "default": "n",
+          "owner": "wine-mac-driver",
+          "scope": ["prefix"],
+          "restartWineserver": false,
+          "ui": "toggle",
+          "label": "Left Command as Ctrl",
+          "description": "Map the left Command key to Control through HKCU\\Software\\Wine\\Mac Driver."
+        },
+        {
+          "name": "RetinaMode",
+          "type": "enum",
+          "values": ["n", "y"],
+          "default": "n",
+          "owner": "wine-mac-driver",
+          "scope": ["prefix"],
+          "restartWineserver": false,
+          "ui": "toggle",
+          "label": "Retina Mode",
+          "description": "Enable Retina mode through HKCU\\Software\\Wine\\Mac Driver."
+        },
+        {
+          "name": "WINEMAC_EXCLUDE_NOTCH",
+          "type": "enum",
+          "values": ["0", "1"],
+          "default": "0",
+          "owner": "wine-patch",
+          "scope": ["prefix", "process"],
+          "restartWineserver": true,
+          "ui": "toggle",
+          "label": "Exclude MacBook notch",
+          "description": "Use the area below the notch as the Wine desktop on a single built-in display. Restart all apps in this bottle after changing this setting."
+        },
+        {
+          "name": "MTL_HUD_ENABLED",
+          "type": "enum",
+          "values": ["0", "1"],
+          "default": "0",
+          "owner": "macos",
+          "scope": ["process"],
+          "restartWineserver": false,
+          "ui": "toggle",
+          "label": "Metal HUD",
+          "description": "Enable Apple's Metal performance HUD for the launched process."
+        }
+      ]
+    },
+    {
+      "id": "core-runtime",
+      "title": "Core Runtime",
+      "options": [
+        {
+          "name": "WINEMSYNC",
+          "type": "enum",
+          "values": ["0", "1"],
+          "default": "1",
+          "owner": "wine",
+          "scope": ["prefix", "process"],
+          "restartWineserver": true,
+          "ui": "toggle",
+          "label": "MSync",
+          "description": "Enable CrossOver Mach synchronization. Keep one value per live WINEPREFIX."
+        },
+        {
+          "name": "WINEMSYNC_QLIMIT",
+          "type": "integer",
+          "default": null,
+          "owner": "wine",
+          "scope": ["prefix"],
+          "restartWineserver": true,
+          "ui": "advanced-number",
+          "description": "Mach port queue limit override for msync. Leave unset unless diagnosing msync bootstrap issues."
+        },
+        {
+          "name": "WINEDEBUG",
+          "type": "string",
+          "default": "-all",
+          "owner": "wine",
+          "scope": ["process"],
+          "restartWineserver": false,
+          "ui": "text",
+          "description": "Wine debug channel mask. Use -all for normal launcher runs."
+        },
+        {
+          "name": "WINEDLLOVERRIDES",
+          "type": "string",
+          "default": null,
+          "owner": "wine",
+          "scope": ["process"],
+          "restartWineserver": false,
+          "ui": "text",
+          "presets": [
+            {
+              "id": "disable-steam-overlay",
+              "label": "Disable Steam Overlay",
+              "value": "gameoverlayrenderer64,gameoverlayrenderer=d"
+            }
+          ],
+          "description": "Wine DLL override list."
+        }
+      ]
+    },
+    {
+      "id": "packaged-wrapper",
+      "title": "Packaged Wrapper",
+      "options": [
+        {
+          "name": "WINE_ENABLE_BUNDLED_VULKAN",
+          "type": "enum",
+          "values": ["0", "1"],
+          "default": "1",
+          "owner": "wrapper",
+          "scope": ["process"],
+          "restartWineserver": false,
+          "ui": "toggle",
+          "label": "Bundled Vulkan ICD",
+          "description": "Set VK_ICD_FILENAMES/VK_DRIVER_FILES to the bundled MoltenVK ICD when present."
+        },
+        {
+          "name": "WINE_GST_REGISTRY_DIR",
+          "type": "path",
+          "default": null,
+          "owner": "wrapper",
+          "scope": ["prefix"],
+          "restartWineserver": false,
+          "ui": "advanced-path",
+          "description": "GStreamer registry directory. Wrapper defaults to $WINEPREFIX/gstreamer-1.0."
+        }
+      ]
+    },
+    {
+      "id": "steam",
+      "title": "Steam",
+      "options": [
+        {
+          "name": "WINE_STEAMWEBHELPER_ARGS",
+          "type": "string",
+          "default": null,
+          "unsetBehavior": "--no-sandbox --in-process-gpu --disable-gpu",
+          "owner": "wine-patch",
+          "scope": ["process"],
+          "restartWineserver": false,
+          "ui": "text",
+          "presets": [
+            {
+              "id": "stable-full3",
+              "label": "Stable Full3",
+              "value": "--no-sandbox --in-process-gpu --disable-gpu"
+            },
+            {
+              "id": "in-process-only",
+              "label": "In Process GPU Only",
+              "value": "--in-process-gpu"
+            }
+          ],
+          "description": "Override args appended to steamwebhelper.exe. If unset, patched CrossOver uses Stable.app-style full3."
+        },
+        {
+          "name": "WINE_STEAMWEBHELPER_ARGS_DISABLE",
+          "type": "enum",
+          "values": ["0", "1"],
+          "default": "0",
+          "owner": "wine-patch",
+          "scope": ["process"],
+          "restartWineserver": false,
+          "ui": "toggle",
+          "label": "Disable Steam Helper Args",
+          "description": "Disable patched steamwebhelper argv injection."
+        }
+      ]
+    },
+    {
+      "id": "dxmt",
+      "title": "DXMT Runtime",
+      "options": [
+        {
+          "name": "DXMT_CONFIG",
+          "type": "string",
+          "default": null,
+          "owner": "dxmt",
+          "scope": ["process"],
+          "restartWineserver": false,
+          "ui": "advanced-text",
+          "description": "Inline DXMT configuration string."
+        },
+        {
+          "name": "DXMT_CONFIG_FILE",
+          "type": "path",
+          "default": null,
+          "owner": "dxmt",
+          "scope": ["process"],
+          "restartWineserver": false,
+          "ui": "advanced-path",
+          "description": "Path to a DXMT configuration file."
+        },
+        {
+          "name": "DXMT_LOG_LEVEL",
+          "type": "enum",
+          "values": ["trace", "debug", "info", "warn", "error", "none"],
+          "default": null,
+          "owner": "dxmt",
+          "scope": ["process"],
+          "restartWineserver": false,
+          "ui": "select",
+          "description": "DXMT log verbosity."
+        },
+        {
+          "name": "DXMT_LOG_PATH",
+          "type": "path",
+          "default": null,
+          "owner": "dxmt",
+          "scope": ["process"],
+          "restartWineserver": false,
+          "ui": "path",
+          "description": "DXMT log output directory or file path, depending on runtime version."
+        }
+      ]
+    }
+  ]
+}

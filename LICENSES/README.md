@@ -10,6 +10,7 @@ material in these paths:
 
 ```text
 scripts/
+tests/
 metadata/
 docs/
 HelperScript.sh/
@@ -39,6 +40,9 @@ Wine and Wine-derived patch content is distributed under the GNU Lesser
 General Public License version 2.1 or later unless a more specific upstream
 license applies. See [`LGPL-2.1-or-later.txt`](LGPL-2.1-or-later.txt). Imported
 patches retain their original author attribution and upstream terms.
+
+The v2 shared-texture change adapts FurkanDGN's Wine mfplat patch.
+See [the upstream MIT notice](MIT-FurkanDGN.txt).
 
 ## Runtime Components
 

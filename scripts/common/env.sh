@@ -6,6 +6,14 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 : "${CROSSOVER_VERSION:=26.1.0}"
 : "${BUILD_NAME:=crossover-${CROSSOVER_VERSION}}"
+if [ "$BUILD_NAME" = crossover-26.1.0-v2 ]; then
+    : "${PATCH_SET:=cx26.1.0-v2}"
+    : "${BUILD_JOBS:=2}"
+    if ! [[ "$BUILD_JOBS" =~ ^[1-9][0-9]*$ ]]; then
+        echo "BUILD_JOBS must be a positive integer" >&2
+        exit 2
+    fi
+fi
 : "${SOURCE_URL:=https://media.codeweavers.com/pub/crossover/source/crossover-sources-${CROSSOVER_VERSION}.tar.gz}"
 : "${SOURCE_SHA256:=e4ec87d5821a009dd1f1d2e36ffe2e24b8fcbae9516375ea42f95a16928ab8fa}"
 
@@ -37,6 +45,10 @@ die() {
 }
 
 host_ncpu() {
+    if [ "$BUILD_NAME" = crossover-26.1.0-v2 ]; then
+        printf '%s\n' "$BUILD_JOBS"
+        return
+    fi
     sysctl -n hw.ncpu 2>/dev/null || printf '4\n'
 }
 

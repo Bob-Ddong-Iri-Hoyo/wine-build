@@ -18,6 +18,7 @@ patches and modified Wine/CrossOver source remain under
 | WineHQ 11.11 | `./scripts/winehq-11.11/build-all.sh` | `artifacts/wine-winehq-11.11/wine-winehq-11.11` |
 | WineHQ 11.0 compatibility line | `./scripts/winehq-11/build-all.sh` | `artifacts/wine-winehq-11/wine-winehq-11` |
 | CrossOver 26.1.0 | `./scripts/crossover-26.1.0/build-all.sh` | `artifacts/wine-crossover-26.1.0/wine-crossover-26.1.0` |
+| [CrossOver 26.1.0 v2](docs/crossover-26.1.0-v2/patches.md) | `./scripts/crossover-26.1.0-v2/build-all.sh` | `artifacts/wine-crossover-26.1.0-v2/wine-crossover-26.1.0-v2` |
 
 The WineHQ flavors include DWProton `steam.exe` and `lsteamclient`, macOS
 msync, D3DMetal/DXMT hooks, Vulkan portability support, macOS IME routing,
@@ -74,6 +75,7 @@ Start with [`docs/README.md`](docs/README.md).
 | WineHQ 11.11 | [`docs/wine11.11/README.md`](docs/wine11.11/README.md) |
 | WineHQ 11.0 | [`docs/wine11/README.md`](docs/wine11/README.md) |
 | CrossOver 26.1.0 | [`docs/crossover-26.1.0/README.md`](docs/crossover-26.1.0/README.md) |
+| CrossOver 26.1.0 v2 | [`docs/crossover-26.1.0-v2/README.md`](docs/crossover-26.1.0-v2/README.md) |
 | Release body templates | [`docs/release/README.md`](docs/release/README.md) |
 
 ## Repository Layout
@@ -84,6 +86,7 @@ patches/common/                  patches shared by all maintained runtimes
 patches/winehq-11/               WineHQ 11.0 patch set
 patches/winehq-11.11/            WineHQ 11.11 patch set
 patches/cx26.1.0/                CrossOver 26.1.0 patch set
+patches/cx26.1.0-v2/             CrossOver 26.1.0 v2 patch set
 metadata/                        BDIH launcher option manifests
 LICENSES/                        third-party notice templates and policy
 BDIH-HelperProgram/              source for packaged BDIH helpers

@@ -32,6 +32,14 @@ LICENSE_DIR="$TMP/share/licenses"
 
 setup_build_env
 
+bundled_vulkan=0
+if [ "$BUILD_NAME" = crossover-26.1.0-v2 ]; then
+    bundled_vulkan=1
+    if [ "$GSTREAMER_PLUGIN_ALLOWLIST" != all ]; then
+        GSTREAMER_PLUGIN_ALLOWLIST="$GSTREAMER_PLUGIN_ALLOWLIST libgstdeinterlace.dylib libgstvideofilter.dylib"
+    fi
+fi
+
 need_file() {
     [ -e "$1" ] || die "missing $1"
 }
@@ -288,7 +296,10 @@ prune_gstreamer_plugins() {
     [ "$GSTREAMER_PLUGIN_ALLOWLIST" = "all" ] && return 0
 
     for plugin in "$plugin_dir"/libgst*.dylib; do
-        [ -e "$plugin" ] || continue
+        if [ ! -e "$plugin" ]; then
+            # v2 also prunes dangling links before checking the relocated runtime.
+            [ "$BUILD_NAME" = crossover-26.1.0-v2 ] && [ -L "$plugin" ] || continue
+        fi
         base="$(basename "$plugin")"
         case " $GSTREAMER_PLUGIN_ALLOWLIST " in
             *" $base "*) ;;
@@ -318,6 +329,10 @@ copy_gstreamer_runtime() {
 
     if [ -n "$plugin_dir" ]; then
         need_file "$plugin_dir/libgstlibav.dylib"
+        if [ "$BUILD_NAME" = crossover-26.1.0-v2 ]; then
+            need_file "$plugin_dir/libgstdeinterlace.dylib"
+            need_file "$plugin_dir/libgstvideofilter.dylib"
+        fi
         need_file "$scanner"
         echo "bundling GStreamer plugins: $plugin_dir"
         record_homebrew_component "$plugin_dir"
@@ -330,6 +345,7 @@ copy_gstreamer_runtime() {
         return 0
     fi
 
+    [ "$BUILD_NAME" != crossover-26.1.0-v2 ] || die "CrossOver requires x86_64 GStreamer plugins and scanner"
     framework_dir="${GSTREAMER_FRAMEWORK_DIR:-$(first_existing_dir \
         "$BREW_PREFIX/Frameworks/GStreamer.framework" \
         "/Library/Frameworks/GStreamer.framework" || true)}"
@@ -634,9 +650,20 @@ export WINEDLLPATH="\${WINEDLLPATH:-\$ROOT/lib/wine/x86_64-unix}"
 export WINEDATADIR="\${WINEDATADIR:-\$ROOT/share/wine}"
 export DYLD_LIBRARY_PATH="\$ROOT/lib\${DYLD_LIBRARY_PATH:+:\$DYLD_LIBRARY_PATH}"
 export DYLD_FALLBACK_LIBRARY_PATH="\$ROOT/lib\${DYLD_FALLBACK_LIBRARY_PATH:+:\$DYLD_FALLBACK_LIBRARY_PATH}"
-if [ "\${WINE_ENABLE_BUNDLED_VULKAN:-0}" = "1" ] && [ -f "\$ROOT/share/vulkan/icd.d/MoltenVK_icd.json" ]; then
-    export VK_ICD_FILENAMES="\${VK_ICD_FILENAMES:-\$ROOT/share/vulkan/icd.d/MoltenVK_icd.json}"
-    export VK_DRIVER_FILES="\${VK_DRIVER_FILES:-\$VK_ICD_FILENAMES}"
+if [ "\${WINE_ENABLE_BUNDLED_VULKAN:-$bundled_vulkan}" = "1" ] && [ -f "\$ROOT/share/vulkan/icd.d/MoltenVK_icd.json" ]; then
+EOF
+    if [ "$bundled_vulkan" = 1 ]; then
+        cat >> "$TMP/bin/$name" <<'EOF'
+    export VK_DRIVER_FILES="$ROOT/share/vulkan/icd.d/MoltenVK_icd.json"
+    export VK_ICD_FILENAMES="$VK_DRIVER_FILES"
+EOF
+    else
+        cat >> "$TMP/bin/$name" <<'EOF'
+    export VK_ICD_FILENAMES="${VK_ICD_FILENAMES:-$ROOT/share/vulkan/icd.d/MoltenVK_icd.json}"
+    export VK_DRIVER_FILES="${VK_DRIVER_FILES:-$VK_ICD_FILENAMES}"
+EOF
+    fi
+    cat >> "$TMP/bin/$name" <<EOF
 fi
 
 if [ -d "\$ROOT/lib/GStreamer.framework" ]; then
@@ -657,6 +684,18 @@ if [ -n "\${GST_PLUGIN_SYSTEM_PATH_1_0:-}" ]; then
         fi
     fi
     mkdir -p "\$WINE_GST_REGISTRY_DIR" 2>/dev/null || true
+EOF
+    if [ "$BUILD_NAME" = crossover-26.1.0-v2 ] && [ "$BUNDLE_GSTREAMER" = 1 ]; then
+        cat >> "$TMP/bin/$name" <<'EOF'
+    export GST_PLUGIN_SYSTEM_PATH_1_0="$ROOT/lib/gstreamer-1.0"
+    export GST_PLUGIN_PATH_1_0="$GST_PLUGIN_SYSTEM_PATH_1_0"
+    export GST_PLUGIN_PATH="$GST_PLUGIN_SYSTEM_PATH_1_0"
+    export GST_PLUGIN_SCANNER="$ROOT/libexec/gstreamer-1.0/gst-plugin-scanner"
+    export GST_PLUGIN_SCANNER_1_0="$GST_PLUGIN_SCANNER"
+    export GST_REGISTRY_1_0="${GST_REGISTRY_1_0:-$WINE_GST_REGISTRY_DIR/registry-media-x86_64.bin}"
+EOF
+    fi
+    cat >> "$TMP/bin/$name" <<EOF
 fi
 
 if [ -n "$target" ]; then
@@ -749,6 +788,17 @@ find "$TMP" -name '.DS_Store' -delete
 rm -f "$MACHO_LIST" "$LICENSE_COMPONENTS"
 xattr -cr "$TMP" 2>/dev/null || true
 codesign --force --sign - "$TMP/bin/wine.bin" "$TMP/bin/wineserver" >/dev/null 2>&1 || true
+
+if [ "$BUILD_NAME" = crossover-26.1.0-v2 ]; then
+    mkdir -p "$TMP/share/bdhi/patches"
+    cp "$ROOT/patches/common/0001-server-bdih-process-telemetry.patch" \
+        "${PATCH_DIR:-$ROOT/patches/$PATCH_SET}"/*.patch "$TMP/share/bdhi/patches/"
+    cp "$ROOT/LICENSES/MIT-FurkanDGN.txt" "$LICENSE_DIR/"
+    cp "$ROOT/docs/crossover-26.1.0-v2/notch.md" "$ROOT/docs/crossover-26.1.0-v2/media.md" "$TMP/share/bdhi/"
+    if [ "$BUNDLE_GSTREAMER" = 1 ]; then
+        python3 "$ROOT/scripts/common/check-runtime.py" --relocate "$TMP"
+    fi
+fi
 
 rm -rf "$OUT"
 mv "$TMP" "$OUT"
